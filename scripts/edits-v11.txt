@@ -1,0 +1,301 @@
+@@FIND
+  /* Phone width: the grid becomes one column in arrangement order */
+@@REPLACE
+  /* Weather and AI additions */
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 999px; background: var(--field); }
+  .seg-btn { border: 0; padding: 6px 8px; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 12px; transition: background .2s, color .2s; }
+  .seg-btn.on { background: var(--ink); color: #0c0e12; font-weight: 600; }
+  .wx-form { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; }
+  .wx-form .wx-city { grid-column: auto; }
+  .wx-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+  .wx-status { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ai-top { display: flex; gap: 6px; align-items: center; }
+  .ai-top select { flex: 1; min-width: 0; }
+  .ai-ctx { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-2); }
+  .ai-setup { display: flex; flex-direction: column; gap: 8px; margin: auto 0; }
+  .ai-setup a { color: var(--accent); }
+  .ai-log { flex: 1; min-height: 60px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+  .ai-log .empty { margin: auto; }
+  .msg { max-width: 88%; padding: 8px 11px; border-radius: 14px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+  .msg.assistant { align-self: flex-start; background: var(--field); }
+  .msg.error { align-self: flex-start; color: var(--bad); }
+
+  /* Phone width: the grid becomes one column in arrangement order */
+@@END
+@@FIND
+    sites:    { name: 'Favourite sites',   desc: 'A list of bookmarked sites', min: [2, 2], size: [4, 4] },
+@@REPLACE
+    sites:    { name: 'Favourite sites',   desc: 'A list of bookmarked sites', min: [2, 2], size: [4, 4] },
+    ai:       { name: 'AI assistant',      desc: 'Chat with Claude in the app', min: [3, 3], size: [4, 4] },
+@@END
+@@FIND
+      case 'weather': return { city: '', temp: 18, unit: 'C', cond: 'cloudy' };
+@@REPLACE
+      case 'weather': return { mode: 'auto', city: '', unit: 'C', now: null };
+      case 'ai': return { messages: [], model: 'claude-haiku-5-5', useContext: false };
+@@END
+@@FIND
+            widget('sites', 6, 0, { items: [
+@@REPLACE
+            widget('ai', 0, 3),
+            widget('sites', 6, 0, { items: [
+@@END
+@@RANGE
+      case 'weather': {
+@@TO
+      case 'calendar': {
+@@REPLACE
+      case 'weather': return weatherBody(w);
+      case 'ai': return aiBody(w);
+
+@@END
+@@FIND
+  function body(w) {
+@@REPLACE
+  // ---------- weather and AI: builders ----------
+  const AI_MODELS = [
+    { id: 'claude-haiku-5-5', name: 'Haiku 5.5 · fast' },
+    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5 · balanced' },
+    { id: 'claude-opus-5-5', name: 'Opus 5.5 · deepest' },
+    { id: 'claude-fable-5-2', name: 'Fable 5.2' },
+  ];
+  const aiState = { hasKey: null };
+  const aiBusy = new Set();
+  const wxStatus = new Map();
+  const hasBridge = () => !!window.myspace;
+
+  function wxKind(code) {
+    const c = +code;
+    if (c === 0) return 'sun';
+    if (c === 1 || c === 2) return 'partly';
+    if (c === 3 || c === 45 || c === 48) return 'cloudy';
+    if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return 'rain';
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow';
+    if (c >= 95) return 'storm';
+    return 'cloudy';
+  }
+  function wxPlace(d) {
+    if (d.now) return d.now.place;
+    return d.mode === 'city' ? (d.city || 'Add a city') : 'My location';
+  }
+  function wxStatusText(w) {
+    if (wxStatus.has(w.id)) return wxStatus.get(w.id);
+    const now = w.data.now;
+    return now ? 'Updated ' + new Date(now.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Waiting for location…';
+  }
+  function weatherBody(w) {
+    const d = w.data;
+    const c = COND[d.now ? wxKind(d.now.code) : 'cloudy'];
+    return `<div class="wx">
+      <div class="wx-main">
+        <span class="wx-ico"><svg viewBox="0 0 64 64" aria-hidden="true">${c.svg}</svg></span>
+        <div style="min-width:0">
+          <div class="wx-temp">${d.now ? d.now.temp : '--'}<sup>°${esc(d.unit)}</sup></div>
+          <div class="wx-cond">${esc(wxPlace(d))} · ${d.now ? c.name : 'Not loaded yet'}</div>
+        </div>
+      </div>
+      <div class="seg" role="group" aria-label="Location source">
+        <button class="seg-btn${d.mode === 'auto' ? ' on' : ''}" data-act="wx-auto">My location</button>
+        <button class="seg-btn${d.mode === 'city' ? ' on' : ''}" data-act="wx-city">City</button>
+      </div>
+      <div class="wx-form">
+        <input class="wx-city" data-field="city" value="${esc(d.city)}" placeholder="City name" aria-label="City" ${d.mode === 'city' ? '' : 'disabled'}>
+        <select data-field="unit" aria-label="Unit"><option value="C" ${d.unit === 'C' ? 'selected' : ''}>°C</option><option value="F" ${d.unit === 'F' ? 'selected' : ''}>°F</option></select>
+      </div>
+      <div class="wx-foot"><span class="wx-status">${esc(wxStatusText(w))}</span><button class="icon-btn" data-act="wx-refresh" aria-label="Refresh weather">↻</button></div>
+    </div>`;
+  }
+
+  function aiBody(w) {
+    const d = w.data;
+    if (!hasBridge()) return '<p class="empty">The AI assistant runs in the MySpace desktop app.</p>';
+    if (aiState.hasKey === null) return '<p class="empty">Checking AI setup…</p>';
+    if (!aiState.hasKey) return `<form class="ai-setup" data-form="aikey">
+        <p class="hint">Paste an Anthropic API key to turn this on. It is encrypted on this PC and never shown again.</p>
+        <div class="add"><input type="password" name="k" placeholder="sk-ant-…" autocomplete="off" aria-label="Anthropic API key"><button class="pill primary" type="submit">Save key</button></div>
+        <p class="hint">Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com</a>. API use is billed by Anthropic, separately from claude.ai.</p>
+      </form>`;
+    const busy = aiBusy.has(w.id);
+    const msgs = d.messages || [];
+    return `<div class="ai-top">
+        <select data-field="model" aria-label="Model">${AI_MODELS.map(m => `<option value="${m.id}" ${m.id === d.model ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
+        <button class="icon-btn" data-act="ai-clear" aria-label="Clear chat" title="Clear chat">⟲</button>
+        <button class="icon-btn" data-act="ai-forget" aria-label="Remove API key" title="Remove API key">⏻</button>
+      </div>
+      <label class="ai-ctx"><input type="checkbox" data-field="useContext" ${d.useContext ? 'checked' : ''}> Include my notes and to-dos</label>
+      <div class="ai-log">${msgs.length ? msgs.map(m => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('') : '<p class="empty">Ask anything. Try “What should I do first today?”</p>'}</div>
+      <form class="add" data-form="ai">
+        <input name="q" placeholder="Ask Claude…" aria-label="Message Claude" autocomplete="off" ${busy ? 'disabled' : ''}>
+        <button class="pill primary" type="submit" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Send'}</button>
+      </form>`;
+  }
+
+  function body(w) {
+@@END
+@@FIND
+    if (el.dataset.field) {
+@@REPLACE
+    if (w.type === 'ai' && el.type === 'checkbox') { w.data[el.dataset.field] = el.checked; save(); return; }
+    if (w.type === 'weather' && (el.dataset.field === 'city' || el.dataset.field === 'unit')) {
+      w.data[el.dataset.field] = el.value;
+      if (el.dataset.field === 'city') w.data.mode = 'city';
+      save();
+      return loadWeather(w);
+    }
+    if (el.dataset.field) {
+@@END
+@@FIND
+      case 'del-app':
+@@REPLACE
+      case 'wx-auto': if (w) { w.data.mode = 'auto'; save(); refreshBody(w); loadWeather(w); } return;
+      case 'wx-city': if (w) {
+        w.data.mode = 'city'; save(); refreshBody(w);
+        if (w.data.city) loadWeather(w); else { wxStatus.set(w.id, 'Type a city name, then press Enter'); paintWeather(w); }
+        focusIn(w, '.wx-city');
+      } return;
+      case 'wx-refresh': if (w) loadWeather(w); return;
+      case 'ai-clear': if (w) { w.data.messages = []; commit(w); } return;
+      case 'ai-forget': return forgetAiKey();
+      case 'del-app':
+@@END
+@@FIND
+      case 'site': {
+@@REPLACE
+      case 'aikey': return saveAiKey(val('k'));
+      case 'ai': return sendAi(w, val('q'));
+      case 'site': {
+@@END
+@@FIND
+    if (!f) return;
+    const w = findW(e.target.closest('.wgt')?.dataset.id);
+@@REPLACE
+    if (!f || e.target.type === 'checkbox') return;
+    const w = findW(e.target.closest('.wgt')?.dataset.id);
+@@END
+@@FIND
+  // ---------- boot ----------
+@@REPLACE
+  // ---------- weather: live data ----------
+  function paintWeather(w) {
+    const el = wgtEl(w);
+    if (!el || !el.querySelector('.wx-temp')) return;
+    const d = w.data;
+    const c = COND[d.now ? wxKind(d.now.code) : 'cloudy'];
+    el.querySelector('.wx-temp').innerHTML = `${d.now ? d.now.temp : '--'}<sup>°${esc(d.unit)}</sup>`;
+    el.querySelector('.wx-cond').textContent = `${wxPlace(d)} · ${d.now ? c.name : 'Not loaded yet'}`;
+    el.querySelector('.wx-ico').innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">${c.svg}</svg>`;
+    el.querySelector('.wx-status').textContent = wxStatusText(w);
+  }
+  async function wxCoords(w) {
+    if (w.data.mode === 'city') {
+      const q = (w.data.city || '').trim();
+      if (!q) throw new Error('Type a city name');
+      const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(q)}`);
+      const j = await r.json();
+      const g = j.results && j.results[0];
+      if (!g) throw new Error('City not found');
+      return { lat: g.latitude, lon: g.longitude, place: g.name };
+    }
+    if (!navigator.geolocation) throw new Error('Location unavailable. Try City.');
+    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res,
+      () => rej(new Error('Location blocked. Try City.')),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }));
+    return { lat: pos.coords.latitude, lon: pos.coords.longitude, place: 'My location' };
+  }
+  async function loadWeather(w) {
+    if (!findW(w.id)) return;
+    wxStatus.set(w.id, 'Updating…');
+    paintWeather(w);
+    try {
+      const c = await wxCoords(w);
+      const unit = w.data.unit === 'F' ? '&temperature_unit=fahrenheit' : '';
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,weather_code${unit}`);
+      if (!r.ok) throw new Error('Weather service unavailable');
+      const j = await r.json();
+      w.data.now = { temp: Math.round(j.current.temperature_2m), code: j.current.weather_code, at: Date.now(), place: c.place };
+      wxStatus.delete(w.id);
+      save();
+    } catch (err) {
+      wxStatus.set(w.id, err.message || 'Could not load weather');
+    }
+    paintWeather(w);
+  }
+  function startWeather() {
+    const all = () => state.pages.forEach(p => p.widgets.forEach(w => { if (w.type === 'weather') loadWeather(w); }));
+    all();
+    setInterval(all, 15 * 60 * 1000);
+  }
+
+  // ---------- AI assistant ----------
+  function refreshAllAi() {
+    state.pages.forEach(p => p.widgets.forEach(w => { if (w.type === 'ai') refreshBody(w); }));
+  }
+  function aiRefreshStatus() {
+    if (!hasBridge()) { aiState.hasKey = false; return; }
+    window.myspace.ai.status()
+      .then(s => { aiState.hasKey = !!s.hasKey; refreshAllAi(); })
+      .catch(() => { aiState.hasKey = false; refreshAllAi(); });
+  }
+  async function saveAiKey(key) {
+    if (!hasBridge()) return;
+    const r = await window.myspace.ai.saveKey(key);
+    if (r.error) return toast(r.error);
+    aiState.hasKey = true;
+    toast('AI assistant is ready');
+    refreshAllAi();
+  }
+  async function forgetAiKey() {
+    if (!hasBridge()) return;
+    await window.myspace.ai.clearKey();
+    aiState.hasKey = false;
+    toast('API key removed');
+    refreshAllAi();
+  }
+  function userContext() {
+    const parts = [];
+    state.pages.forEach(p => p.widgets.forEach(w => {
+      if (w.type === 'notes' && w.data.text.trim()) parts.push(`Notes (${p.name}):\n${w.data.text.trim()}`);
+      if (w.type === 'todo') {
+        const open = w.data.items.filter(i => !i.done).map(i => '- ' + i.t);
+        if (open.length) parts.push(`To-dos (${p.name}):\n${open.join('\n')}`);
+      }
+    }));
+    return parts.join('\n\n').slice(0, 4000);
+  }
+  async function sendAi(w, q) {
+    if (!q || aiBusy.has(w.id)) return;
+    const d = w.data;
+    d.messages = (d.messages || []).concat({ role: 'user', content: q }).slice(-30);
+    aiBusy.add(w.id);
+    commit(w);
+    const system = 'You are the assistant built into MySpace Dashboard, a personal home-screen app. Keep answers short and practical.'
+      + (d.useContext ? '\n\nThe user shared these notes and open to-dos:\n' + userContext() : '');
+    const history = d.messages.filter(m => m.role === 'user' || m.role === 'assistant').map(m => ({ role: m.role, content: m.content }));
+    let res;
+    try { res = await window.myspace.ai.chat({ model: d.model, system, messages: history }); }
+    catch (e) { res = { error: 'Could not reach the AI service.' }; }
+    aiBusy.delete(w.id);
+    const cur = findW(w.id);
+    if (!cur) return;
+    cur.data.messages = (cur.data.messages || []).concat(res.error
+      ? { role: 'error', content: res.error }
+      : { role: 'assistant', content: res.text }).slice(-30);
+    commit(cur);
+    const log = wgtEl(cur)?.querySelector('.ai-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  // ---------- boot ----------
+@@END
+@@FIND
+  renderAll(true);
+  setEdit(false);
+  save();
+@@REPLACE
+  renderAll(true);
+  setEdit(false);
+  save();
+  startWeather();
+  aiRefreshStatus();
+@@END

@@ -1,14 +1,15 @@
 {
   "name": "myspace-dashboard",
   "productName": "MySpace Dashboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MySpace Dashboard: a customisable personal home-screen dashboard",
   "main": "app/main.js",
   "private": true,
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win nsis --x64 --publish never",
-    "release": "electron-builder --win nsis --x64 --publish always"
+    "build": "node scripts/build-html.js",
+    "start": "node scripts/build-html.js && electron .",
+    "dist": "node scripts/build-html.js && electron-builder --win nsis --x64 --publish never",
+    "release": "node scripts/build-html.js && electron-builder --win nsis --x64 --publish always"
   },
   "devDependencies": {
     "electron": "^38.0.0",
