@@ -1,0 +1,154 @@
+@@FIND
+      case 'ai': return { messages: [], model: 'claude-haiku-5-5', useContext: false };
+@@REPLACE
+      case 'ai': return { provider: 'anthropic', model: 'claude-haiku-5-5', messages: [], useContext: false };
+@@END
+@@RANGE
+  const AI_MODELS = [
+@@TO
+  function wxKind(code) {
+@@REPLACE
+  // Providers the AI widget can talk to. The key is kept by the app's main process, never by the page.
+  const PROVIDERS = {
+    anthropic: { name: 'Claude', company: 'Anthropic', keyHint: 'sk-ant-…', keyUrl: 'https://console.anthropic.com/settings/keys', defaultModel: 'claude-haiku-5-5', models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'] },
+    openai: { name: 'ChatGPT', company: 'OpenAI', keyHint: 'sk-…', keyUrl: 'https://platform.openai.com/api-keys', defaultModel: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1'] },
+    google: { name: 'Gemini', company: 'Google', keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/app/apikey', defaultModel: 'gemini-2.0-flash', models: ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.5-pro'] },
+  };
+  const aiState = { keys: null };
+  const aiBusy = new Set();
+  const wxStatus = new Map();
+  const hasBridge = () => !!window.myspace;
+  const providerOf = d => (PROVIDERS[d.provider] ? d.provider : 'anthropic');
+
+@@END
+@@RANGE
+  function aiBody(w) {
+@@TO
+  function body(w) {
+@@REPLACE
+  function aiBody(w) {
+    const d = w.data;
+    if (!hasBridge()) return '<p class="empty">The AI assistant runs in the MySpace desktop app.</p>';
+    if (!aiState.keys) return '<p class="empty">Checking AI setup…</p>';
+    const pid = providerOf(d);
+    const prov = PROVIDERS[pid];
+    const providerSelect = `<select data-field="provider" aria-label="AI provider">${Object.entries(PROVIDERS).map(([k, p]) =>
+      `<option value="${k}" ${k === pid ? 'selected' : ''}>${p.name}${aiState.keys[k] ? '' : ' (no key yet)'}</option>`).join('')}</select>`;
+    if (!aiState.keys[pid]) return `<div class="ai-top">${providerSelect}</div>
+      <form class="ai-setup" data-form="aikey">
+        <input type="hidden" name="p" value="${pid}">
+        <p class="hint">Paste your ${prov.company} API key to use ${prov.name} here. It is encrypted on this PC and never shown again.</p>
+        <div class="add"><input type="password" name="k" placeholder="${prov.keyHint}" autocomplete="off" aria-label="${prov.company} API key"><button class="pill primary" type="submit">Save key</button></div>
+        <p class="hint">Create a key at <a href="${prov.keyUrl}" target="_blank" rel="noopener noreferrer">${new URL(prov.keyUrl).hostname}</a>. API use is billed by ${prov.company}, separately from any chat subscription.</p>
+      </form>`;
+    const busy = aiBusy.has(w.id);
+    const msgs = d.messages || [];
+    return `<div class="ai-top">
+        ${providerSelect}
+        <input class="ai-model" data-field="model" list="models-${w.id}" value="${esc(d.model)}" aria-label="Model name" autocomplete="off">
+        <datalist id="models-${w.id}">${prov.models.map(m => `<option value="${m}"></option>`).join('')}</datalist>
+        <button class="icon-btn" data-act="ai-clear" aria-label="Clear chat" title="Clear chat">⟲</button>
+        <button class="icon-btn" data-act="ai-forget" aria-label="Remove this provider's key" title="Remove this provider's key">⏻</button>
+      </div>
+      <label class="ai-ctx"><input type="checkbox" data-field="useContext" ${d.useContext ? 'checked' : ''}> Include my notes and to-dos</label>
+      <div class="ai-log">${msgs.length ? msgs.map(m => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('') : '<p class="empty">Ask anything. Try “What should I do first today?”</p>'}</div>
+      <form class="add" data-form="ai">
+        <input name="q" placeholder="Ask ${prov.name}…" aria-label="Message ${prov.name}" autocomplete="off" ${busy ? 'disabled' : ''}>
+        <button class="pill primary" type="submit" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Send'}</button>
+      </form>`;
+  }
+
+@@END
+@@RANGE
+  // ---------- AI assistant ----------
+@@TO
+  // ---------- boot ----------
+@@REPLACE
+  // ---------- AI assistant ----------
+  function refreshAllAi() {
+    state.pages.forEach(p => p.widgets.forEach(w => { if (w.type === 'ai') refreshBody(w); }));
+  }
+  function aiRefreshStatus() {
+    if (!hasBridge()) { aiState.keys = {}; return; }
+    window.myspace.ai.status()
+      .then(s => { aiState.keys = s.keys || {}; refreshAllAi(); })
+      .catch(() => { aiState.keys = {}; refreshAllAi(); });
+  }
+  async function saveAiKey(provider, key) {
+    if (!hasBridge() || !PROVIDERS[provider]) return;
+    const r = await window.myspace.ai.saveKey(provider, key);
+    if (r.error) return toast(r.error);
+    aiState.keys = { ...(aiState.keys || {}), [provider]: true };
+    toast(`${PROVIDERS[provider].name} is ready`);
+    refreshAllAi();
+  }
+  async function forgetAiKey(w) {
+    if (!hasBridge()) return;
+    const p = providerOf(w.data);
+    await window.myspace.ai.clearKey(p);
+    aiState.keys = { ...(aiState.keys || {}), [p]: false };
+    toast(`${PROVIDERS[p].name} key removed`);
+    refreshAllAi();
+  }
+  function userContext() {
+    const parts = [];
+    state.pages.forEach(p => p.widgets.forEach(w => {
+      if (w.type === 'notes' && w.data.text.trim()) parts.push(`Notes (${p.name}):\n${w.data.text.trim()}`);
+      if (w.type === 'todo') {
+        const open = w.data.items.filter(i => !i.done).map(i => '- ' + i.t);
+        if (open.length) parts.push(`To-dos (${p.name}):\n${open.join('\n')}`);
+      }
+    }));
+    return parts.join('\n\n').slice(0, 4000);
+  }
+  async function sendAi(w, q) {
+    if (!q || aiBusy.has(w.id)) return;
+    const d = w.data;
+    d.provider = providerOf(d);
+    d.messages = (d.messages || []).concat({ role: 'user', content: q }).slice(-30);
+    aiBusy.add(w.id);
+    commit(w);
+    const system = 'You are the assistant built into MySpace Dashboard, a personal home-screen app. Keep answers short and practical.'
+      + (d.useContext ? '\n\nThe user shared these notes and open to-dos:\n' + userContext() : '');
+    const history = d.messages.filter(m => m.role === 'user' || m.role === 'assistant').map(m => ({ role: m.role, content: m.content }));
+    let res;
+    try { res = await window.myspace.ai.chat({ provider: d.provider, model: (d.model || '').trim(), system, messages: history }); }
+    catch (e) { res = { error: 'Could not reach the AI service.' }; }
+    aiBusy.delete(w.id);
+    const cur = findW(w.id);
+    if (!cur) return;
+    cur.data.messages = (cur.data.messages || []).concat(res.error
+      ? { role: 'error', content: res.error }
+      : { role: 'assistant', content: res.text }).slice(-30);
+    commit(cur);
+    const log = wgtEl(cur)?.querySelector('.ai-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+@@END
+@@FIND
+      case 'aikey': return saveAiKey(val('k'));
+@@REPLACE
+      case 'aikey': return saveAiKey(val('p'), val('k'));
+@@END
+@@FIND
+      case 'ai-forget': return forgetAiKey();
+@@REPLACE
+      case 'ai-forget': if (w) forgetAiKey(w); return;
+@@END
+@@FIND
+    if (w.type === 'ai' && el.type === 'checkbox') { w.data[el.dataset.field] = el.checked; save(); return; }
+@@REPLACE
+    if (w.type === 'ai' && el.dataset.field === 'provider') {
+      w.data.provider = PROVIDERS[el.value] ? el.value : 'anthropic';
+      w.data.model = PROVIDERS[w.data.provider].defaultModel;
+      save(); refreshBody(w); return;
+    }
+    if (w.type === 'ai' && el.type === 'checkbox') { w.data[el.dataset.field] = el.checked; save(); return; }
+@@END
+@@FIND
+  .ai-top select { flex: 1; min-width: 0; }
+@@REPLACE
+  .ai-top select { flex: 1; min-width: 0; }
+  .ai-model { flex: 1.4; min-width: 0; }
+@@END

@@ -388,6 +388,7 @@
   .wx-status { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ai-top { display: flex; gap: 6px; align-items: center; }
   .ai-top select { flex: 1; min-width: 0; }
+  .ai-model { flex: 1.4; min-width: 0; }
   .ai-ctx { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-2); }
   .ai-setup { display: flex; flex-direction: column; gap: 8px; margin: auto 0; }
   .ai-setup a { color: var(--accent); }
@@ -534,7 +535,7 @@
     switch (type) {
       case 'search': return { engine: 'ddg' };
       case 'weather': return { mode: 'auto', city: '', unit: 'C', now: null };
-      case 'ai': return { messages: [], model: 'claude-haiku-5-5', useContext: false };
+      case 'ai': return { provider: 'anthropic', model: 'claude-haiku-5-5', messages: [], useContext: false };
       case 'notes': return { text: '' };
       case 'todo': return { items: [] };
       case 'calendar': return { events: {} };
@@ -668,16 +669,17 @@
 
   // ---------- rendering ----------
   // ---------- weather and AI: builders ----------
-  const AI_MODELS = [
-    { id: 'claude-haiku-5-5', name: 'Haiku 5.5 · fast' },
-    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5 · balanced' },
-    { id: 'claude-opus-5-5', name: 'Opus 5.5 · deepest' },
-    { id: 'claude-fable-5-2', name: 'Fable 5.2' },
-  ];
-  const aiState = { hasKey: null };
+  // Providers the AI widget can talk to. The key is kept by the app's main process, never by the page.
+  const PROVIDERS = {
+    anthropic: { name: 'Claude', company: 'Anthropic', keyHint: 'sk-ant-…', keyUrl: 'https://console.anthropic.com/settings/keys', defaultModel: 'claude-haiku-5-5', models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'] },
+    openai: { name: 'ChatGPT', company: 'OpenAI', keyHint: 'sk-…', keyUrl: 'https://platform.openai.com/api-keys', defaultModel: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1'] },
+    google: { name: 'Gemini', company: 'Google', keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/app/apikey', defaultModel: 'gemini-2.0-flash', models: ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.5-pro'] },
+  };
+  const aiState = { keys: null };
   const aiBusy = new Set();
   const wxStatus = new Map();
   const hasBridge = () => !!window.myspace;
+  const providerOf = d => (PROVIDERS[d.provider] ? d.provider : 'anthropic');
 
   function wxKind(code) {
     const c = +code;
@@ -724,23 +726,31 @@
   function aiBody(w) {
     const d = w.data;
     if (!hasBridge()) return '<p class="empty">The AI assistant runs in the MySpace desktop app.</p>';
-    if (aiState.hasKey === null) return '<p class="empty">Checking AI setup…</p>';
-    if (!aiState.hasKey) return `<form class="ai-setup" data-form="aikey">
-        <p class="hint">Paste an Anthropic API key to turn this on. It is encrypted on this PC and never shown again.</p>
-        <div class="add"><input type="password" name="k" placeholder="sk-ant-…" autocomplete="off" aria-label="Anthropic API key"><button class="pill primary" type="submit">Save key</button></div>
-        <p class="hint">Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com</a>. API use is billed by Anthropic, separately from claude.ai.</p>
+    if (!aiState.keys) return '<p class="empty">Checking AI setup…</p>';
+    const pid = providerOf(d);
+    const prov = PROVIDERS[pid];
+    const providerSelect = `<select data-field="provider" aria-label="AI provider">${Object.entries(PROVIDERS).map(([k, p]) =>
+      `<option value="${k}" ${k === pid ? 'selected' : ''}>${p.name}${aiState.keys[k] ? '' : ' (no key yet)'}</option>`).join('')}</select>`;
+    if (!aiState.keys[pid]) return `<div class="ai-top">${providerSelect}</div>
+      <form class="ai-setup" data-form="aikey">
+        <input type="hidden" name="p" value="${pid}">
+        <p class="hint">Paste your ${prov.company} API key to use ${prov.name} here. It is encrypted on this PC and never shown again.</p>
+        <div class="add"><input type="password" name="k" placeholder="${prov.keyHint}" autocomplete="off" aria-label="${prov.company} API key"><button class="pill primary" type="submit">Save key</button></div>
+        <p class="hint">Create a key at <a href="${prov.keyUrl}" target="_blank" rel="noopener noreferrer">${new URL(prov.keyUrl).hostname}</a>. API use is billed by ${prov.company}, separately from any chat subscription.</p>
       </form>`;
     const busy = aiBusy.has(w.id);
     const msgs = d.messages || [];
     return `<div class="ai-top">
-        <select data-field="model" aria-label="Model">${AI_MODELS.map(m => `<option value="${m.id}" ${m.id === d.model ? 'selected' : ''}>${m.name}</option>`).join('')}</select>
+        ${providerSelect}
+        <input class="ai-model" data-field="model" list="models-${w.id}" value="${esc(d.model)}" aria-label="Model name" autocomplete="off">
+        <datalist id="models-${w.id}">${prov.models.map(m => `<option value="${m}"></option>`).join('')}</datalist>
         <button class="icon-btn" data-act="ai-clear" aria-label="Clear chat" title="Clear chat">⟲</button>
-        <button class="icon-btn" data-act="ai-forget" aria-label="Remove API key" title="Remove API key">⏻</button>
+        <button class="icon-btn" data-act="ai-forget" aria-label="Remove this provider's key" title="Remove this provider's key">⏻</button>
       </div>
       <label class="ai-ctx"><input type="checkbox" data-field="useContext" ${d.useContext ? 'checked' : ''}> Include my notes and to-dos</label>
       <div class="ai-log">${msgs.length ? msgs.map(m => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('') : '<p class="empty">Ask anything. Try “What should I do first today?”</p>'}</div>
       <form class="add" data-form="ai">
-        <input name="q" placeholder="Ask Claude…" aria-label="Message Claude" autocomplete="off" ${busy ? 'disabled' : ''}>
+        <input name="q" placeholder="Ask ${prov.name}…" aria-label="Message ${prov.name}" autocomplete="off" ${busy ? 'disabled' : ''}>
         <button class="pill primary" type="submit" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Send'}</button>
       </form>`;
   }
@@ -1190,7 +1200,7 @@
       } return;
       case 'wx-refresh': if (w) loadWeather(w); return;
       case 'ai-clear': if (w) { w.data.messages = []; commit(w); } return;
-      case 'ai-forget': return forgetAiKey();
+      case 'ai-forget': if (w) forgetAiKey(w); return;
       case 'del-app':
       case 'del-site': if (w) { w.data.items.splice(+b.dataset.i, 1); commit(w); } return;
     }
@@ -1232,7 +1242,7 @@
         commit(w);
         return focusIn(w, '[name="n"]');
       }
-      case 'aikey': return saveAiKey(val('k'));
+      case 'aikey': return saveAiKey(val('p'), val('k'));
       case 'ai': return sendAi(w, val('q'));
       case 'site': {
         const url = normUrl(val('u'));
@@ -1262,6 +1272,11 @@
       const it = w.data.items.find(i => i.id === el.dataset.toggle);
       if (it) { it.done = el.checked; commit(w); }
       return;
+    }
+    if (w.type === 'ai' && el.dataset.field === 'provider') {
+      w.data.provider = PROVIDERS[el.value] ? el.value : 'anthropic';
+      w.data.model = PROVIDERS[w.data.provider].defaultModel;
+      save(); refreshBody(w); return;
     }
     if (w.type === 'ai' && el.type === 'checkbox') { w.data[el.dataset.field] = el.checked; save(); return; }
     if (w.type === 'weather' && (el.dataset.field === 'city' || el.dataset.field === 'unit')) {
@@ -1352,24 +1367,25 @@
     state.pages.forEach(p => p.widgets.forEach(w => { if (w.type === 'ai') refreshBody(w); }));
   }
   function aiRefreshStatus() {
-    if (!hasBridge()) { aiState.hasKey = false; return; }
+    if (!hasBridge()) { aiState.keys = {}; return; }
     window.myspace.ai.status()
-      .then(s => { aiState.hasKey = !!s.hasKey; refreshAllAi(); })
-      .catch(() => { aiState.hasKey = false; refreshAllAi(); });
+      .then(s => { aiState.keys = s.keys || {}; refreshAllAi(); })
+      .catch(() => { aiState.keys = {}; refreshAllAi(); });
   }
-  async function saveAiKey(key) {
-    if (!hasBridge()) return;
-    const r = await window.myspace.ai.saveKey(key);
+  async function saveAiKey(provider, key) {
+    if (!hasBridge() || !PROVIDERS[provider]) return;
+    const r = await window.myspace.ai.saveKey(provider, key);
     if (r.error) return toast(r.error);
-    aiState.hasKey = true;
-    toast('AI assistant is ready');
+    aiState.keys = { ...(aiState.keys || {}), [provider]: true };
+    toast(`${PROVIDERS[provider].name} is ready`);
     refreshAllAi();
   }
-  async function forgetAiKey() {
+  async function forgetAiKey(w) {
     if (!hasBridge()) return;
-    await window.myspace.ai.clearKey();
-    aiState.hasKey = false;
-    toast('API key removed');
+    const p = providerOf(w.data);
+    await window.myspace.ai.clearKey(p);
+    aiState.keys = { ...(aiState.keys || {}), [p]: false };
+    toast(`${PROVIDERS[p].name} key removed`);
     refreshAllAi();
   }
   function userContext() {
@@ -1386,6 +1402,7 @@
   async function sendAi(w, q) {
     if (!q || aiBusy.has(w.id)) return;
     const d = w.data;
+    d.provider = providerOf(d);
     d.messages = (d.messages || []).concat({ role: 'user', content: q }).slice(-30);
     aiBusy.add(w.id);
     commit(w);
@@ -1393,7 +1410,7 @@
       + (d.useContext ? '\n\nThe user shared these notes and open to-dos:\n' + userContext() : '');
     const history = d.messages.filter(m => m.role === 'user' || m.role === 'assistant').map(m => ({ role: m.role, content: m.content }));
     let res;
-    try { res = await window.myspace.ai.chat({ model: d.model, system, messages: history }); }
+    try { res = await window.myspace.ai.chat({ provider: d.provider, model: (d.model || '').trim(), system, messages: history }); }
     catch (e) { res = { error: 'Could not reach the AI service.' }; }
     aiBusy.delete(w.id);
     const cur = findW(w.id);

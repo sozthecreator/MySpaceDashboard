@@ -5,71 +5,128 @@ const path = require('path');
 
 let mainWindow = null;
 
-// ---------- AI key storage (encrypted with the OS keychain via safeStorage) ----------
-const keyFile = () => path.join(app.getPath('userData'), 'ai-key.bin');
+// ---------- AI providers ----------
+// Each provider has its own API key, stored encrypted with the OS keychain (safeStorage).
+const PROVIDERS = {
+  anthropic: { label: 'Anthropic', file: 'ai-key-anthropic.bin', valid: k => /^sk-ant-[\w-]{10,}$/.test(k), hint: 'Anthropic keys start with sk-ant-.' },
+  openai:    { label: 'OpenAI',    file: 'ai-key-openai.bin',    valid: k => /^sk-[\w-]{20,}$/.test(k),        hint: 'OpenAI keys start with sk-.' },
+  google:    { label: 'Gemini',    file: 'ai-key-google.bin',    valid: k => /^AIza[\w-]{20,}$/.test(k),       hint: 'Gemini keys start with AIza.' },
+};
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{1,80}$/;
 
-function readKey() {
-  try {
-    if (!safeStorage.isEncryptionAvailable()) return null;
-    return safeStorage.decryptString(fs.readFileSync(keyFile()));
-  } catch {
-    return null;
+const keyFile = provider => path.join(app.getPath('userData'), PROVIDERS[provider].file);
+
+// Anthropic keys saved by v1.1.0 live in ai-key.bin. Read that file as a fallback.
+const LEGACY_ANTHROPIC_FILE = path.join(app.getPath('userData'), 'ai-key.bin');
+
+function readKey(provider) {
+  if (!safeStorage.isEncryptionAvailable()) return null;
+  const files = [keyFile(provider)];
+  if (provider === 'anthropic') files.push(LEGACY_ANTHROPIC_FILE);
+  for (const f of files) {
+    try {
+      return safeStorage.decryptString(fs.readFileSync(f));
+    } catch { /* try the next file */ }
   }
+  return null;
 }
 
-const ALLOWED_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'];
+function keyStatus() {
+  const keys = {};
+  for (const p of Object.keys(PROVIDERS)) keys[p] = !!readKey(p);
+  return keys;
+}
 
-ipcMain.handle('ai:status', () => ({ hasKey: !!readKey(), available: safeStorage.isEncryptionAvailable() }));
+function describeError(res, data) {
+  if (res.status === 401 || res.status === 403) return 'The API key was rejected. Remove it and add a valid key.';
+  if (res.status === 429) return 'Rate limit or quota reached for this key. Try again later.';
+  const msg = data && data.error && (data.error.message || data.error);
+  return typeof msg === 'string' ? msg : `Request failed (${res.status}).`;
+}
 
-ipcMain.handle('ai:saveKey', (_event, key) => {
+async function callAnthropic(key, model, system, messages) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, max_tokens: 1024, system, messages }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(describeError(res, data));
+  return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+}
+
+async function callOpenAI(key, model, system, messages) {
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      max_completion_tokens: 1024,
+      messages: [{ role: 'system', content: system }, ...messages],
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(describeError(res, data));
+  const choice = data.choices && data.choices[0];
+  return String((choice && choice.message && choice.message.content) || '').trim();
+}
+
+async function callGemini(key, model, system, messages) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      generationConfig: { maxOutputTokens: 1024 },
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(describeError(res, data));
+  const cand = data.candidates && data.candidates[0];
+  const parts = (cand && cand.content && cand.content.parts) || [];
+  return parts.map(p => p.text || '').join('').trim();
+}
+
+const ADAPTERS = { anthropic: callAnthropic, openai: callOpenAI, google: callGemini };
+
+// ---------- IPC ----------
+ipcMain.handle('ai:status', () => ({ keys: keyStatus(), available: safeStorage.isEncryptionAvailable() }));
+
+ipcMain.handle('ai:saveKey', (_event, provider, key) => {
+  if (!PROVIDERS[provider]) return { error: 'Unknown provider.' };
   key = String(key || '').trim();
-  if (!/^sk-ant-[\w-]{10,}$/.test(key)) {
-    return { error: 'That does not look like an Anthropic API key. Keys start with sk-ant-.' };
-  }
+  if (!PROVIDERS[provider].valid(key)) return { error: `That does not look like a valid key. ${PROVIDERS[provider].hint}` };
   if (!safeStorage.isEncryptionAvailable()) return { error: 'Secure storage is not available on this PC.' };
-  fs.writeFileSync(keyFile(), safeStorage.encryptString(key));
+  fs.writeFileSync(keyFile(provider), safeStorage.encryptString(key));
   return { ok: true };
 });
 
-ipcMain.handle('ai:clearKey', () => {
-  try { fs.unlinkSync(keyFile()); } catch { /* already gone */ }
+ipcMain.handle('ai:clearKey', (_event, provider) => {
+  if (!PROVIDERS[provider]) return { error: 'Unknown provider.' };
+  try { fs.unlinkSync(keyFile(provider)); } catch { /* already gone */ }
   return { ok: true };
 });
 
 ipcMain.handle('ai:chat', async (_event, payload) => {
-  const key = readKey();
-  if (!key) return { error: 'Add your API key first.' };
-  const model = payload && payload.model;
-  if (!ALLOWED_MODELS.includes(model)) return { error: 'That model is not available.' };
+  const provider = payload && payload.provider;
+  if (!ADAPTERS[provider]) return { error: 'That AI provider is not available.' };
+  const key = readKey(provider);
+  if (!key) return { error: `Add your ${PROVIDERS[provider].label} key first.` };
+  const model = String((payload && payload.model) || '');
+  if (!MODEL_RE.test(model)) return { error: 'Enter a valid model name.' };
   const messages = ((payload && payload.messages) || [])
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .slice(-30)
     .map(m => ({ role: m.role, content: m.content.slice(0, 8000) }));
   if (!messages.length || messages[messages.length - 1].role !== 'user') return { error: 'Nothing to send.' };
+  const system = String((payload && payload.system) || '').slice(0, 6000);
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 1024,
-        system: String((payload && payload.system) || '').slice(0, 6000),
-        messages,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (res.status === 401) return { error: 'The API key was rejected. Remove it and add a valid key.' };
-      return { error: (data.error && data.error.message) || `Request failed (${res.status}).` };
-    }
-    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+    const text = await ADAPTERS[provider](key, model, system, messages);
     return { text: text || '(no reply)' };
-  } catch {
-    return { error: 'Could not reach the AI service. Check your connection.' };
+  } catch (err) {
+    return { error: err.message || 'Could not reach the AI service. Check your connection.' };
   }
 });
 
@@ -98,7 +155,7 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
-// Only location is allowed for the weather widget. Everything else is refused.
+// Only location is allowed (for the weather widget). Everything else is refused.
 function setupPermissions() {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
     callback(permission === 'geolocation');
