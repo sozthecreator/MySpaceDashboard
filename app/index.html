@@ -1,0 +1,1215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>MySpace Dashboard</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  /* Layout: a home screen. A wallpaper fills the viewport, a top bar sits over it,
+     pages slide horizontally, each page is a 12-column grid of glass widgets, and a dock
+     holds the page dots. Dark glass over a dark wallpaper, single look. */
+  :root {
+    color-scheme: dark;
+    --ink: #F4F2EE;
+    --ink-2: rgba(244, 242, 238, .68);
+    --ink-3: rgba(244, 242, 238, .42);
+    --glass: rgba(18, 21, 27, .52);
+    --glass-hi: rgba(28, 32, 40, .72);
+    --line: rgba(255, 255, 255, .12);
+    --field: rgba(255, 255, 255, .07);
+    --accent: #F5B565;
+    --accent-ink: #1A1206;
+    --bad: #F07A6A;
+    --shadow: 0 24px 50px -28px rgba(0, 0, 0, .75);
+    --f-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --f-text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #0b1014;
+    color: var(--ink);
+    font: 14px/1.45 var(--f-text);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Wallpaper */
+  .wall {
+    position: fixed; inset: 0; z-index: 0;
+    background: #0b1014;
+    transition: opacity .26s ease;
+  }
+  .wall::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0, 0, 0, .35));
+  }
+
+  /* Top bar */
+  .topbar {
+    position: relative; z-index: 3;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-top: 14px; padding-bottom: 6px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; font: 600 16px/1 var(--f-display); letter-spacing: .01em; }
+  .logo {
+    width: 22px; height: 22px; border-radius: 7px; flex: none;
+    background: conic-gradient(from 200deg, var(--accent), #7FD4B8, #8DB8F0, var(--accent));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4);
+  }
+  .crumb { color: var(--ink-2); font: 500 13px var(--f-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .crumb::before { content: "·"; margin-right: 8px; color: var(--ink-3); }
+  .top-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 500 13px/1 var(--f-text);
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 9px 14px;
+    cursor: pointer;
+    transition: transform .2s cubic-bezier(.2,.8,.2,1), background .2s, opacity .2s;
+  }
+  .pill:hover { background: rgba(255, 255, 255, .14); }
+  .pill:active { transform: scale(.96); }
+  .pill:disabled { opacity: .4; cursor: default; }
+  .pill.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+  .pill.primary:hover { background: #FFC67D; }
+  .pill.danger { color: var(--bad); }
+  .edit-only { display: none; }
+  .editing .edit-only { display: inline-flex; }
+
+  /* Pages */
+  .main { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; touch-action: pan-y; }
+  .track {
+    display: flex; height: 100%;
+    transition: transform .55s cubic-bezier(.2, .8, .2, 1);
+    will-change: transform;
+  }
+  .page { flex: 0 0 100%; min-width: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .page::-webkit-scrollbar { display: none; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-rows: 64px;
+    gap: 14px;
+    align-content: start;
+    min-height: 100%;
+    box-sizing: border-box;
+    padding-top: 12px;
+    padding-bottom: 28px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  /* Widgets */
+  .wgt {
+    position: relative; min-width: 0; min-height: 0;
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px 14px 14px;
+    border-radius: 24px;
+    background: var(--glass);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    transition: border-color .3s, box-shadow .3s, scale .25s cubic-bezier(.2,.8,.2,1);
+  }
+  .wgt:hover { border-color: rgba(255, 255, 255, .2); }
+  .wgt-top {
+    display: flex; align-items: center; gap: 8px; min-height: 22px;
+    font: 600 11px/1 var(--f-text); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+  }
+  .wgt-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grip {
+    display: none; grid-template-columns: repeat(2, 3px); gap: 3px;
+    padding: 4px; cursor: grab; touch-action: none; color: var(--ink-2);
+  }
+  .grip i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+  .editing .grip { display: grid; }
+  .wgt-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; scrollbar-width: thin; }
+  .resize {
+    position: absolute; right: 5px; bottom: 5px; width: 16px; height: 16px;
+    display: none; cursor: nwse-resize; touch-action: none; opacity: .75;
+    background: linear-gradient(135deg, transparent 50%, var(--ink-3) 50%, var(--ink-3) 58%, transparent 58%, transparent 70%, var(--ink-3) 70%, var(--ink-3) 78%, transparent 78%);
+  }
+  .editing .resize { display: block; }
+
+  .icon-btn {
+    display: grid; place-items: center; flex: none;
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--field); color: var(--ink-2);
+    font-size: 15px; line-height: 1;
+    transition: background .2s, color .2s, transform .2s;
+  }
+  .icon-btn:hover { color: var(--ink); background: rgba(255, 255, 255, .16); }
+  .icon-btn:active { transform: scale(.92); }
+  .wgt-top .rm { display: none; }
+  .editing .wgt-top .rm { display: grid; }
+
+  /* Edit mode: the home screen "wiggle" */
+  @keyframes jig { from { rotate: -.6deg; } to { rotate: .6deg; } }
+  @keyframes pop {
+    from { opacity: 0; scale: .9; translate: 0 10px; }
+    to   { opacity: 1; scale: 1; translate: 0 0; }
+  }
+  .editing .wgt { animation: jig .5s ease-in-out infinite alternate; cursor: default; }
+  .editing .wgt:nth-child(even) { animation-duration: .56s; animation-delay: -.25s; }
+  .editing .wgt.dragging, .editing .wgt.resizing {
+    animation: none; z-index: 5; scale: 1.02;
+    border-color: var(--accent);
+    box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .8);
+    cursor: grabbing;
+  }
+  .wgt.enter { animation: pop .5s cubic-bezier(.2, .8, .2, 1) var(--d, 0ms) backwards; }
+
+  .hint { margin: 0; font-size: 11px; color: var(--ink-3); }
+  .empty { margin: auto; text-align: center; font-size: 13px; color: var(--ink-3); }
+
+  /* Inputs */
+  input, select, textarea {
+    min-width: 0;
+    padding: 8px 10px;
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color-scheme: dark;
+  }
+  input::placeholder, textarea::placeholder { color: var(--ink-3); }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(245, 181, 101, .7); }
+  .sr { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  /* Clock */
+  .clock { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 2px; }
+  .greet { color: var(--accent); font: 600 13px var(--f-text); }
+  .clock-time { font: 600 clamp(44px, 6.4vw, 76px)/1 var(--f-display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clock-date { font-size: 15px; color: var(--ink-2); }
+
+  /* Search */
+  .search { display: flex; align-items: center; gap: 8px; height: 100%; min-width: 0; }
+  .search input[type="search"] { flex: 1; height: 40px; padding: 0 16px; border-radius: 999px; }
+  .search select { height: 40px; border-radius: 999px; padding: 0 10px; }
+
+  /* Weather */
+  .wx { display: flex; flex-direction: column; gap: 12px; height: 100%; }
+  .wx-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .wx-ico svg { width: 56px; height: 56px; display: block; flex: none; }
+  .wx-temp { font: 600 44px/1 var(--f-display); font-variant-numeric: tabular-nums; }
+  .wx-temp sup { font-size: 16px; color: var(--ink-2); vertical-align: top; margin-left: 2px; }
+  .wx-cond { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wx-form { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; margin-top: auto; }
+  .wx-form .wx-city, .wx-form .wx-cond-sel { grid-column: 1 / -1; }
+
+  /* Notes */
+  .notes textarea { flex: 1; width: 100%; min-height: 80px; resize: none; line-height: 1.55; background: transparent; border: 0; padding: 0; border-radius: 0; }
+  .notes textarea:focus { background: transparent; border: 0; }
+
+  /* Lists and add rows */
+  .add { display: flex; gap: 8px; align-items: center; }
+  .add input { flex: 1; }
+  .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
+  .list li, .cal-day li {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px;
+    transition: background .2s;
+  }
+  .list li:hover, .cal-day li:hover { background: var(--field); }
+  .list label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+  .list label span { overflow-wrap: anywhere; }
+  .list input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
+  .list li.done span { text-decoration: line-through; opacity: .5; }
+
+  /* Calendar */
+  .cal { display: flex; flex-direction: column; gap: 8px; }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .cal-head strong { font: 600 15px var(--f-display); }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+  .dow { font-size: 10px; letter-spacing: .06em; color: var(--ink-3); padding-bottom: 2px; }
+  .day {
+    position: relative; min-height: 26px; max-height: 34px; aspect-ratio: 1;
+    border: 0; border-radius: 50%; background: transparent; color: var(--ink);
+    font: 500 12px var(--f-text); font-variant-numeric: tabular-nums;
+    transition: background .2s, transform .2s;
+  }
+  .day:hover { background: var(--field); }
+  .day:active { transform: scale(.9); }
+  .day.today { color: var(--accent); font-weight: 700; }
+  .day.sel { background: var(--ink); color: #0c0e12; }
+  .day.has::after {
+    content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px;
+    border-radius: 50%; background: var(--accent);
+  }
+  .day.sel.has::after { background: #0c0e12; }
+  .cal-day { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .cal-day-h { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .cal-day ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .cal-day li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+  /* App shortcuts */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .tiles .empty { grid-column: 1 / -1; padding: 12px 0; }
+  .tile-wrap { position: relative; min-width: 0; }
+  .tile {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 8px 4px; border-radius: 18px; text-decoration: none; color: var(--ink);
+    transition: transform .25s cubic-bezier(.2,.8,.2,1), background .2s;
+  }
+  .tile:hover { background: var(--field); transform: translateY(-2px); }
+  .tile:active { transform: scale(.96); }
+  .tile-ic {
+    width: 52px; height: 52px; border-radius: 16px;
+    display: grid; place-items: center;
+    font: 600 22px/1 var(--f-display); color: #101215;
+    background: var(--c, var(--accent));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 10px 20px -12px var(--c, var(--accent));
+  }
+  .tile-n { max-width: 100%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile-rm { position: absolute; top: -4px; right: 2px; display: none; }
+  .tile-wrap .tile-rm { display: none; }
+  .editing .tile-wrap .tile-rm { display: grid; }
+  .editing .tile { pointer-events: none; }
+
+  /* Favourite sites */
+  .sites { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .sites li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sites a {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+    padding: 8px; border-radius: 14px; text-decoration: none; color: var(--ink);
+    transition: background .2s, transform .2s;
+  }
+  .sites a:hover { background: var(--field); }
+  .sites a:active { transform: scale(.98); }
+  .fav {
+    width: 30px; height: 30px; flex: none; border-radius: 10px;
+    display: grid; place-items: center;
+    background: var(--field); color: var(--accent);
+    font: 600 14px/1 var(--f-display);
+  }
+  .site-text { display: flex; flex-direction: column; min-width: 0; }
+  .site-text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-text small { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editing .sites a { pointer-events: none; }
+
+  /* Add rows that only appear while customising */
+  .add-app, .add-site { display: none; }
+  .editing .add-app, .editing .add-site { display: flex; }
+
+  /* Dock */
+  .dock {
+    position: relative; z-index: 3;
+    display: flex; justify-content: center;
+    padding-top: 6px; padding-bottom: 14px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .dock-in {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+    padding: 6px 8px; border-radius: 999px;
+    background: var(--glass-hi); border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+  }
+  .dots { display: flex; align-items: center; gap: 0; }
+  .dot {
+    box-sizing: content-box; width: 8px; height: 8px; padding: 6px;
+    border: 0; border-radius: 999px; background-color: transparent;
+    background-image: linear-gradient(var(--ink-3), var(--ink-3));
+    background-clip: content-box; background-repeat: no-repeat;
+    transition: width .35s cubic-bezier(.2,.8,.2,1);
+  }
+  .dot.on { width: 22px; background-image: linear-gradient(var(--ink), var(--ink)); }
+
+  /* Sheets */
+  .sheet {
+    position: fixed; inset: 0; z-index: 20;
+    display: grid; place-items: center; padding: 16px;
+    background: rgba(4, 6, 9, .5);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    opacity: 0; visibility: hidden;
+    transition: opacity .25s ease, visibility .25s;
+  }
+  .sheet.open { opacity: 1; visibility: visible; }
+  .sheet-card {
+    width: min(460px, 100%); max-height: 88%; overflow: auto;
+    padding: 20px; border-radius: 28px;
+    background: var(--glass-hi); border: 1px solid var(--line); box-shadow: var(--shadow);
+    transform: translateY(16px) scale(.97);
+    transition: transform .35s cubic-bezier(.2, .8, .2, 1);
+  }
+  .sheet.open .sheet-card { transform: none; }
+  .sheet h2 { margin: 0 0 14px; font: 600 20px/1.2 var(--f-display); }
+  .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .opt {
+    display: flex; flex-direction: column; gap: 4px; text-align: left;
+    padding: 12px; border-radius: 18px;
+    background: var(--field); border: 1px solid var(--line); color: var(--ink);
+    transition: background .2s, transform .2s;
+  }
+  .opt:hover { background: rgba(255, 255, 255, .13); }
+  .opt:active { transform: scale(.97); }
+  .opt b { font-weight: 600; }
+  .opt span { font-size: 12px; color: var(--ink-2); }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .swatch {
+    height: 76px; padding: 8px; border-radius: 18px; border: 1px solid var(--line);
+    display: flex; align-items: flex-end; color: var(--ink);
+    transition: transform .2s, box-shadow .2s;
+  }
+  .swatch:hover { transform: translateY(-2px); }
+  .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+  .swatch span { padding: 3px 8px; border-radius: 8px; background: rgba(0, 0, 0, .4); font-size: 12px; }
+  .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 96px; z-index: 30;
+    padding: 10px 16px; border-radius: 999px; max-width: calc(100% - 32px);
+    background: var(--glass-hi); border: 1px solid var(--line); box-shadow: var(--shadow);
+    font-size: 13px; text-align: center;
+    opacity: 0; pointer-events: none;
+    transform: translate(-50%, 16px);
+    transition: opacity .3s, transform .35s cubic-bezier(.2, .8, .2, 1);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Phone width: the grid becomes one column in arrangement order */
+  @media (max-width: 720px) {
+    .grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 12px; }
+    .wgt { grid-column: 1 / -1 !important; grid-row: auto !important; order: var(--o, 0); min-height: 150px; }
+    .wgt.t-search { min-height: 0; }
+    .grip, .resize { display: none !important; }
+    .clock-time { font-size: 56px; }
+    .crumb { display: none; }
+    .opts { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    .editing .wgt { animation: none; }
+  }
+</style>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <span>MySpace</span>
+    <span class="crumb" id="crumb"></span>
+  </div>
+  <div class="top-actions">
+    <button class="pill" data-act="open-wall">Wallpaper</button>
+    <button class="pill edit-only" data-act="open-add">Add widget</button>
+    <button class="pill primary" data-act="toggle-edit" id="editBtn">Customise</button>
+  </div>
+</header>
+
+<main class="main" id="pager">
+  <div class="track" id="track"></div>
+</main>
+
+<nav class="dock" aria-label="Pages">
+  <div class="dock-in">
+    <div class="dots" id="dots"></div>
+    <button class="pill" data-act="add-page">+ Page</button>
+    <button class="pill edit-only danger" data-act="rm-page" id="rmPage">Remove page</button>
+  </div>
+</nav>
+
+<div class="wall" id="wall"></div>
+
+<div class="sheet" id="addSheet">
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <h2 id="addTitle">Add a widget</h2>
+    <div class="opts" id="typeOpts"></div>
+    <div class="sheet-foot">
+      <span class="hint">Added to the current page.</span>
+      <button class="pill" data-act="close-sheet">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="wallSheet">
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="wallTitle">
+    <h2 id="wallTitle">Wallpaper</h2>
+    <div class="swatches" id="swatches"></div>
+    <div class="sheet-foot">
+      <label class="pill">Upload image
+        <input class="sr" type="file" id="bgFile" accept="image/*">
+      </label>
+      <button class="pill" data-act="reset-all" id="resetBtn">Reset dashboard</button>
+      <button class="pill primary" data-act="close-sheet">Done</button>
+    </div>
+    <p class="hint" style="margin-top:12px">Wallpapers apply to the current page. Your layout and content stay in this browser.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const KEY = 'myspace-dashboard-v1';
+  const COLS = 12;
+  const MAX_PAGES = 8;
+
+  const TYPES = {
+    clock:    { name: 'Clock & date',      desc: 'Time, date and a greeting', min: [2, 2], size: [5, 3] },
+    search:   { name: 'Search',            desc: 'Search the web from here',  min: [3, 1], size: [7, 1] },
+    weather:  { name: 'Weather',           desc: 'Conditions you enter',      min: [2, 2], size: [3, 3] },
+    calendar: { name: 'Calendar',          desc: 'Month view with day notes', min: [3, 3], size: [4, 4] },
+    notes:    { name: 'Notes',             desc: 'Free-form writing',         min: [2, 2], size: [4, 3] },
+    todo:     { name: 'To-do',             desc: 'Tasks you can tick off',    min: [2, 3], size: [3, 4] },
+    apps:     { name: 'App shortcuts',     desc: 'Tiles that open web apps',  min: [2, 2], size: [6, 3] },
+    sites:    { name: 'Favourite sites',   desc: 'A list of bookmarked sites', min: [2, 2], size: [4, 4] },
+  };
+
+  const ENGINES = {
+    ddg:    { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+    wiki:   { name: 'Wikipedia',  url: 'https://en.wikipedia.org/w/index.php?search=' },
+    google: { name: 'Google',     url: 'https://www.google.com/search?q=' },
+  };
+
+  const CLOUD = 'M18 36h28a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-1 16z';
+  const COND = {
+    sun:     { name: 'Sunny',         svg: '<circle cx="32" cy="32" r="13" fill="#F5B565"/><g stroke="#F5B565" stroke-width="4" stroke-linecap="round"><path d="M32 8v6M32 50v6M8 32h6M50 32h6M15 15l4 4M45 45l4 4M49 15l-4 4M19 45l-4 4"/></g>' },
+    partly:  { name: 'Partly cloudy', svg: `<circle cx="42" cy="22" r="10" fill="#F5B565"/><path transform="translate(-4 8)" d="${CLOUD}" fill="#E9ECF2"/>` },
+    cloudy:  { name: 'Cloudy',        svg: `<path d="${CLOUD}" fill="#E9ECF2" transform="translate(0 6)"/>` },
+    rain:    { name: 'Rain',          svg: `<path d="${CLOUD}" fill="#E9ECF2"/><path d="M24 44l-3 8M34 44l-3 8M44 44l-3 8" stroke="#8DB8F0" stroke-width="3" stroke-linecap="round"/>` },
+    snow:    { name: 'Snow',          svg: `<path d="${CLOUD}" fill="#E9ECF2"/><g fill="#CFE3FF"><circle cx="24" cy="50" r="3"/><circle cx="34" cy="54" r="3"/><circle cx="44" cy="50" r="3"/></g>` },
+    storm:   { name: 'Storm',         svg: `<path d="${CLOUD}" fill="#E9ECF2"/><path d="M34 40l-6 9h6l-4 8" fill="none" stroke="#F5B565" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` },
+  };
+
+  const PRESETS = {
+    midnight: { name: 'Midnight', css: 'radial-gradient(900px 620px at 12% 8%, #1f5a64 0%, transparent 62%), radial-gradient(820px 720px at 92% 96%, #3d2c52 0%, transparent 64%), #0b1014' },
+    ember:    { name: 'Ember',    css: 'radial-gradient(860px 620px at 90% 0%, #7d3a1d 0%, transparent 60%), radial-gradient(700px 600px at 0% 100%, #3b1f15 0%, transparent 70%), #120d0b' },
+    moss:     { name: 'Moss',     css: 'radial-gradient(900px 700px at 18% 0%, #41603c 0%, transparent 60%), radial-gradient(700px 500px at 100% 100%, #1d2a1c 0%, transparent 70%), #0d130e' },
+    dawn:     { name: 'Dawn',     css: 'radial-gradient(900px 640px at 0% 0%, #e7b49c 0%, transparent 60%), radial-gradient(820px 700px at 100% 100%, #6f6192 0%, transparent 66%), #2a2535' },
+    graphite: { name: 'Graphite', css: 'linear-gradient(160deg, #2c3038 0%, #15181d 60%, #0e1014 100%)' },
+  };
+
+  const TILE_COLORS = ['#F5B565', '#7FD4B8', '#8DB8F0', '#E8908A', '#C4B0F2', '#B5D96B'];
+
+  // ---------- helpers ----------
+  const $ = (s, r = document) => r.querySelector(s);
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const pad = n => String(n).padStart(2, '0');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const todayISO = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const todayYM = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  const normUrl = u => { u = String(u || '').trim(); if (!u) return ''; return /^https?:\/\//i.test(u) ? u : 'https://' + u; };
+  const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  const initial = s => esc(String(s || '?').trim().charAt(0).toUpperCase());
+
+  const track = $('#track');
+  const wall = $('#wall');
+
+  // ---------- state ----------
+  function defaultData(type) {
+    switch (type) {
+      case 'search': return { engine: 'ddg' };
+      case 'weather': return { city: '', temp: 18, unit: 'C', cond: 'cloudy' };
+      case 'notes': return { text: '' };
+      case 'todo': return { items: [] };
+      case 'calendar': return { events: {} };
+      case 'apps': return { items: [] };
+      case 'sites': return { items: [] };
+      default: return {};
+    }
+  }
+  const widget = (type, x, y, data) => ({
+    id: uid(), type, x, y,
+    w: TYPES[type].size[0], h: TYPES[type].size[1],
+    data: data ?? defaultData(type),
+  });
+
+  function seed() {
+    return {
+      active: 0,
+      pages: [
+        {
+          id: uid(), name: 'Home', bg: { preset: 'midnight' },
+          widgets: [
+            widget('clock', 0, 0),
+            widget('search', 5, 0),
+            widget('weather', 5, 1),
+            widget('calendar', 8, 1),
+            widget('notes', 0, 3, { text: 'Welcome to MySpace.\nTap Customise to drag, resize and add widgets. Or hold any widget to start.' }),
+            widget('todo', 5, 4, { items: [
+              { id: uid(), t: 'Reply to the design review', done: false },
+              { id: uid(), t: 'Book the dentist', done: false },
+              { id: uid(), t: 'Water the plants', done: true },
+            ] }),
+          ],
+        },
+        {
+          id: uid(), name: 'Page 2', bg: { preset: 'graphite' },
+          widgets: [
+            widget('apps', 0, 0, { items: [
+              { name: 'Mail', url: 'https://mail.google.com', c: TILE_COLORS[0] },
+              { name: 'Maps', url: 'https://maps.google.com', c: TILE_COLORS[1] },
+              { name: 'Music', url: 'https://music.youtube.com', c: TILE_COLORS[3] },
+              { name: 'GitHub', url: 'https://github.com', c: TILE_COLORS[2] },
+              { name: 'Docs', url: 'https://docs.google.com', c: TILE_COLORS[4] },
+              { name: 'Calendar', url: 'https://calendar.google.com', c: TILE_COLORS[5] },
+            ] }),
+            widget('sites', 6, 0, { items: [
+              { name: 'Wikipedia', url: 'https://wikipedia.org' },
+              { name: 'Hacker News', url: 'https://news.ycombinator.com' },
+              { name: 'BBC News', url: 'https://www.bbc.com/news' },
+            ] }),
+          ],
+        },
+      ],
+    };
+  }
+
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && Array.isArray(s.pages) && s.pages.length) return s;
+    } catch (e) { /* storage blocked or corrupt: start fresh */ }
+    return seed();
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+    catch (e) { toast('Could not save. Browser storage may be full or blocked.'); return false; }
+  }
+  let state = load();
+  if (state.active >= state.pages.length) state.active = 0;
+
+  const page = () => state.pages[state.active];
+  const findW = id => {
+    if (!id) return null;
+    for (const p of state.pages) { const w = p.widgets.find(x => x.id === id); if (w) return w; }
+    return null;
+  };
+  const wgtEl = w => track.querySelector(`.wgt[data-id="${w.id}"]`);
+  const pageEl = () => track.querySelector(`.page[data-page="${page().id}"]`);
+
+  // ---------- layout math ----------
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const isFree = probe => page().widgets.every(o => o.id === probe.id || !overlaps(probe, o));
+  function freeSpot(w, px, py) {
+    const others = page().widgets.filter(o => o.id !== w.id);
+    let best = null;
+    for (let y = 0; y <= 60; y++) {
+      for (let x = 0; x <= COLS - w.w; x++) {
+        const c = { x, y, w: w.w, h: w.h };
+        if (others.some(o => overlaps(c, o))) continue;
+        const d = (x - px) ** 2 + (y - py) ** 2;
+        if (!best || d < best.d) best = { x, y, d };
+        if (d === 0) return best;
+      }
+    }
+    return best || { x: 0, y: 0 };
+  }
+  function metrics(grid) {
+    const cs = getComputedStyle(grid);
+    const gap = parseFloat(cs.columnGap) || 14;
+    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const colW = (grid.clientWidth - padX - gap * (COLS - 1)) / COLS;
+    return { colStep: colW + gap, rowStep: parseFloat(cs.gridAutoRows) + (parseFloat(cs.rowGap) || gap) };
+  }
+  function layoutAll() {
+    state.pages.forEach(p => p.widgets.forEach(w => {
+      const el = wgtEl(w);
+      if (!el) return;
+      el.style.gridColumn = `${w.x + 1} / span ${w.w}`;
+      el.style.gridRow = `${w.y + 1} / span ${w.h}`;
+      el.style.setProperty('--o', w.y * 100 + w.x);
+    }));
+  }
+  // FLIP: animate widgets from where they were to where they now are.
+  function snapshot() {
+    const m = new Map();
+    const pe = pageEl();
+    if (pe) pe.querySelectorAll('.wgt').forEach(el => m.set(el, el.getBoundingClientRect()));
+    return m;
+  }
+  function flip(m) {
+    m.forEach((r, el) => {
+      if (!el.isConnected) return;
+      const n = el.getBoundingClientRect();
+      const dx = r.left - n.left, dy = r.top - n.top;
+      if (Math.abs(dx) > .5 || Math.abs(dy) > .5) {
+        el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }],
+          { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+    });
+  }
+
+  // ---------- rendering ----------
+  function body(w) {
+    const d = w.data;
+    switch (w.type) {
+      case 'clock':
+        return `<div class="clock"><div class="greet" data-greet></div><div class="clock-time" data-clock></div><div class="clock-date" data-date></div></div>`;
+
+      case 'search':
+        return `<form class="search" data-form="search" role="search">
+          <input type="search" name="q" placeholder="Search the web" aria-label="Search the web" autocomplete="off">
+          <select data-field="engine" aria-label="Search engine">${Object.entries(ENGINES).map(([k, e]) => `<option value="${k}" ${k === d.engine ? 'selected' : ''}>${e.name}</option>`).join('')}</select>
+          <button class="pill primary" type="submit">Search</button>
+        </form>`;
+
+      case 'weather': {
+        const c = COND[d.cond] || COND.cloudy;
+        return `<div class="wx">
+          <div class="wx-main">
+            <span class="wx-ico"><svg viewBox="0 0 64 64" aria-hidden="true">${c.svg}</svg></span>
+            <div style="min-width:0">
+              <div class="wx-temp">${esc(d.temp)}<sup>°${esc(d.unit)}</sup></div>
+              <div class="wx-cond">${esc(d.city || 'Add a city')} · ${c.name}</div>
+            </div>
+          </div>
+          <div class="wx-form">
+            <input class="wx-city" data-field="city" value="${esc(d.city)}" placeholder="City" aria-label="City">
+            <input data-field="temp" type="number" step="1" value="${esc(d.temp)}" aria-label="Temperature">
+            <select data-field="unit" aria-label="Unit">
+              <option value="C" ${d.unit === 'C' ? 'selected' : ''}>°C</option>
+              <option value="F" ${d.unit === 'F' ? 'selected' : ''}>°F</option>
+            </select>
+            <select class="wx-cond-sel" data-field="cond" aria-label="Conditions">${Object.entries(COND).map(([k, v]) => `<option value="${k}" ${k === d.cond ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
+          </div>
+          <p class="hint">Enter your own values. This widget does not fetch live weather.</p>
+        </div>`;
+      }
+
+      case 'calendar': {
+        const now = new Date();
+        const view = d.view || todayYM(now);
+        const sel = d.sel || todayISO(now);
+        const [y, m] = view.split('-').map(Number);
+        const first = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+        const days = new Date(y, m, 0).getDate();
+        const today = todayISO(now);
+        let cells = '';
+        for (let i = 0; i < first; i++) cells += '<span></span>';
+        for (let day = 1; day <= days; day++) {
+          const iso = `${y}-${pad(m)}-${pad(day)}`;
+          const has = (d.events[iso] || []).length;
+          cells += `<button class="day${iso === today ? ' today' : ''}${iso === sel ? ' sel' : ''}${has ? ' has' : ''}" data-act="cal-day" data-day="${iso}" aria-label="${iso}${has ? ', has events' : ''}">${day}</button>`;
+        }
+        const monthName = new Date(y, m - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' });
+        const selLabel = new Date(sel + 'T00:00').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+        const evs = d.events[sel] || [];
+        return `<div class="cal">
+          <div class="cal-head">
+            <button class="icon-btn" data-act="cal-prev" aria-label="Previous month">‹</button>
+            <strong>${monthName}</strong>
+            <button class="icon-btn" data-act="cal-next" aria-label="Next month">›</button>
+          </div>
+          <div class="cal-grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>
+          <div class="cal-day">
+            <div class="cal-day-h">${selLabel}</div>
+            <ul>${evs.map((t, i) => `<li><span>${esc(t)}</span><button class="icon-btn" data-act="del-event" data-i="${i}" aria-label="Delete event">×</button></li>`).join('')}</ul>
+            <form class="add" data-form="event">
+              <input name="e" placeholder="Add to this day" aria-label="Add event for ${selLabel}" autocomplete="off">
+              <button class="pill" type="submit">Add</button>
+            </form>
+          </div>
+        </div>`;
+      }
+
+      case 'notes':
+        return `<textarea data-field="text" placeholder="Write something…" aria-label="Notes">${esc(d.text)}</textarea>`;
+
+      case 'todo':
+        return `<form class="add" data-form="todo">
+            <input name="t" placeholder="Add a task" aria-label="New task" autocomplete="off">
+            <button class="pill primary" type="submit">Add</button>
+          </form>
+          <ul class="list">${d.items.map(it => `<li class="${it.done ? 'done' : ''}">
+            <label><input type="checkbox" data-toggle="${it.id}" ${it.done ? 'checked' : ''}><span>${esc(it.t)}</span></label>
+            <button class="icon-btn" data-act="del-item" data-id="${it.id}" aria-label="Delete task">×</button>
+          </li>`).join('')}</ul>
+          ${d.items.length ? '' : '<p class="empty">Nothing on the list.</p>'}`;
+
+      case 'apps':
+        return `<div class="tiles">${d.items.map((a, i) => `<div class="tile-wrap">
+            <a class="tile" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" style="--c:${a.c}">
+              <span class="tile-ic">${initial(a.name)}</span><span class="tile-n">${esc(a.name)}</span>
+            </a>
+            <button class="icon-btn tile-rm" data-act="del-app" data-i="${i}" aria-label="Remove ${esc(a.name)}">×</button>
+          </div>`).join('')}
+          ${d.items.length ? '' : '<p class="empty">No shortcuts yet. Tap Customise to add one.</p>'}
+        </div>
+        <form class="add add-app" data-form="app">
+          <input name="n" maxlength="18" placeholder="Name" aria-label="App name">
+          <input name="u" placeholder="example.com" aria-label="App address" inputmode="url">
+          <button class="pill primary" type="submit">Add</button>
+        </form>`;
+
+      case 'sites':
+        return `<ul class="sites">${d.items.map((s, i) => `<li>
+            <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">
+              <span class="fav">${initial(s.name)}</span>
+              <span class="site-text"><b>${esc(s.name)}</b><small>${esc(hostOf(s.url))}</small></span>
+            </a>
+            <button class="icon-btn" data-act="del-site" data-i="${i}" aria-label="Remove ${esc(s.name)}">×</button>
+          </li>`).join('')}</ul>
+        ${d.items.length ? '' : '<p class="empty">No favourite sites yet.</p>'}
+        <form class="add add-site" data-form="site">
+          <input name="n" maxlength="24" placeholder="Name" aria-label="Site name">
+          <input name="u" placeholder="example.com" aria-label="Site address" inputmode="url">
+          <button class="pill primary" type="submit">Add</button>
+        </form>`;
+    }
+    return '';
+  }
+
+  function shell(w, delay) {
+    const t = TYPES[w.type];
+    const enter = delay === null || delay === undefined ? '' : ` enter" style="--d:${delay}ms`;
+    return `<article class="wgt t-${w.type}${enter}" data-id="${w.id}">
+      <header class="wgt-top">
+        <span class="grip" data-grip aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="wgt-title">${t.name}</span>
+        <button class="icon-btn rm" data-act="remove" aria-label="Remove ${t.name}">×</button>
+      </header>
+      <div class="wgt-body">${body(w)}</div>
+      <span class="resize" data-resize aria-hidden="true"></span>
+    </article>`;
+  }
+
+  function renderAll(enterAll = false, enterId = null) {
+    track.innerHTML = state.pages.map(p => `
+      <section class="page" data-page="${p.id}" aria-label="${esc(p.name)}">
+        <div class="grid">${p.widgets.map((w, i) => shell(w, enterAll ? i * 70 : (w.id === enterId ? 0 : null))).join('')}</div>
+      </section>`).join('');
+    track.style.transform = `translate3d(${-state.active * 100}%,0,0)`;
+    layoutAll();
+    tick();
+    renderDock();
+    updateCrumb();
+    wallCss = '';
+    paintWall(false);
+  }
+
+  function renderDock() {
+    $('#dots').innerHTML = state.pages.map((p, i) =>
+      `<button class="dot${i === state.active ? ' on' : ''}" data-act="go" data-i="${i}" aria-label="${esc(p.name)}"${i === state.active ? ' aria-current="page"' : ''}></button>`).join('');
+    $('#rmPage').disabled = state.pages.length < 2;
+  }
+  function updateCrumb() { $('#crumb').textContent = page().name; }
+
+  function refreshBody(w) {
+    const el = wgtEl(w);
+    if (el) el.querySelector('.wgt-body').innerHTML = body(w);
+  }
+  function commit(w) { save(); refreshBody(w); }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+  function focusIn(w, sel) { wgtEl(w)?.querySelector(sel)?.focus(); }
+
+  // ---------- clock ----------
+  function tick() {
+    const now = new Date();
+    const h = now.getHours();
+    const greet = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const t = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const dt = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    document.querySelectorAll('[data-clock]').forEach(el => el.textContent = t);
+    document.querySelectorAll('[data-date]').forEach(el => el.textContent = dt);
+    document.querySelectorAll('[data-greet]').forEach(el => el.textContent = greet);
+  }
+  setInterval(tick, 1000);
+
+  // ---------- pages ----------
+  function goTo(i) {
+    i = clamp(i, 0, state.pages.length - 1);
+    state.active = i;
+    track.style.transform = `translate3d(${-i * 100}%,0,0)`;
+    document.querySelectorAll('.dot').forEach((d, k) => {
+      d.classList.toggle('on', k === i);
+      if (k === i) d.setAttribute('aria-current', 'page'); else d.removeAttribute('aria-current');
+    });
+    paintWall(true);
+    updateCrumb();
+    save();
+  }
+
+  function addPage() {
+    if (state.pages.length >= MAX_PAGES) return toast(`Up to ${MAX_PAGES} pages.`);
+    state.pages.push({ id: uid(), name: `Page ${state.pages.length + 1}`, bg: { preset: 'midnight' }, widgets: [] });
+    save();
+    renderAll();
+    goTo(state.pages.length - 1);
+  }
+
+  function removePage(btn) {
+    if (state.pages.length < 2) return;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = 'Tap again to remove';
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'Remove page'; }, 3000);
+      return;
+    }
+    delete btn.dataset.armed;
+    btn.textContent = 'Remove page';
+    state.pages.splice(state.active, 1);
+    state.active = Math.min(state.active, state.pages.length - 1);
+    save();
+    renderAll();
+    toast('Page removed');
+  }
+
+  // ---------- widgets ----------
+  function addWidget(type) {
+    const w = widget(type, 0, 0);
+    const spot = freeSpot(w, 0, 0);
+    w.x = spot.x; w.y = spot.y;
+    page().widgets.push(w);
+    save();
+    renderAll(false, w.id);
+    toast(`${TYPES[type].name} added`);
+  }
+
+  function removeWidget(el, w) {
+    if (!el || !w) return;
+    el.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .85 }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
+      .onfinish = () => {
+        const p = page();
+        p.widgets = p.widgets.filter(x => x.id !== w.id);
+        save();
+        el.remove();
+      };
+  }
+
+  // Drag and resize in edit mode. Drag follows the pointer, then snaps on drop with a FLIP glide.
+  track.addEventListener('pointerdown', e => {
+    if (!document.body.classList.contains('editing')) return;
+    const handle = e.target.closest('[data-grip],[data-resize]');
+    if (!handle) return;
+    const el = handle.closest('.wgt');
+    const w = findW(el.dataset.id);
+    if (!w) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+
+    const m = metrics(el.parentElement);
+    const resizing = handle.hasAttribute('data-resize');
+    const [minW, minH] = TYPES[w.type].min;
+    const s = { x: e.clientX, y: e.clientY, ox: w.x, oy: w.y };
+    let tx = w.x, ty = w.y, tw = w.w, th = w.h;
+    el.classList.add(resizing ? 'resizing' : 'dragging');
+
+    const move = ev => {
+      const dx = ev.clientX - s.x, dy = ev.clientY - s.y;
+      if (resizing) {
+        tw = clamp(w.w + Math.round(dx / m.colStep), minW, COLS - w.x);
+        th = Math.max(minH, w.h + Math.round(dy / m.rowStep));
+        el.style.gridColumn = `${w.x + 1} / span ${tw}`;
+        el.style.gridRow = `${w.y + 1} / span ${th}`;
+      } else {
+        tx = clamp(s.ox + Math.round(dx / m.colStep), 0, COLS - w.w);
+        ty = Math.max(0, s.oy + Math.round(dy / m.rowStep));
+        el.style.translate = `${dx}px ${dy}px`;
+      }
+    };
+    const end = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('pointercancel', end);
+      const before = snapshot();
+      el.classList.remove('dragging', 'resizing');
+      el.style.translate = '';
+      if (resizing) {
+        if (isFree({ id: w.id, x: w.x, y: w.y, w: tw, h: th })) { w.w = tw; w.h = th; }
+      } else {
+        const spot = freeSpot(w, tx, ty);
+        w.x = spot.x; w.y = spot.y;
+      }
+      layoutAll();
+      flip(before);
+      save();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  });
+
+  // Hold a widget to enter edit mode, as on a phone home screen.
+  let lpTimer = null, lpX = 0, lpY = 0;
+  track.addEventListener('pointerdown', e => {
+    if (document.body.classList.contains('editing') || e.button !== 0) return;
+    if (e.target.closest('input,textarea,select,button,a,label,form')) return;
+    if (!e.target.closest('.wgt')) return;
+    lpX = e.clientX; lpY = e.clientY;
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => setEdit(true), 550);
+  });
+  track.addEventListener('pointermove', e => {
+    if (Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) clearTimeout(lpTimer);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => track.addEventListener(t, () => clearTimeout(lpTimer)));
+
+  // Swipe between pages from empty space.
+  const pager = $('#pager');
+  let sw = null;
+  pager.addEventListener('pointerdown', e => {
+    if (document.body.classList.contains('editing') || e.target.closest('.wgt,.sheet')) return;
+    sw = { x: e.clientX, y: e.clientY };
+  });
+  pager.addEventListener('pointerup', e => {
+    if (!sw) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    sw = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) goTo(state.active + (dx < 0 ? 1 : -1));
+  });
+  pager.addEventListener('pointercancel', () => { sw = null; });
+
+  track.addEventListener('animationend', e => {
+    if (e.target.classList && e.target.classList.contains('enter')) e.target.classList.remove('enter');
+  });
+
+  // ---------- edit mode ----------
+  function setEdit(on) {
+    document.body.classList.toggle('editing', on);
+    const b = $('#editBtn');
+    b.textContent = on ? 'Done' : 'Customise';
+    b.classList.add('primary');
+    if (!on && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if (on) toast('Drag by the grip. Pull the corner to resize.');
+  }
+
+  // ---------- sheets ----------
+  function openSheet(id) {
+    closeSheets();
+    if (id === 'addSheet') renderTypeOpts();
+    if (id === 'wallSheet') renderSwatches();
+    $('#' + id).classList.add('open');
+  }
+  function closeSheets() { document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open')); }
+  function renderTypeOpts() {
+    $('#typeOpts').innerHTML = Object.entries(TYPES).map(([k, t]) =>
+      `<button class="opt" data-act="add-widget" data-type="${k}"><b>${t.name}</b><span>${t.desc}</span></button>`).join('');
+  }
+  function renderSwatches() {
+    const cur = page().bg || {};
+    $('#swatches').innerHTML = Object.entries(PRESETS).map(([k, p]) =>
+      `<button class="swatch" data-act="bg" data-preset="${k}" aria-pressed="${!cur.image && cur.preset === k}" style="background:${p.css}"><span>${p.name}</span></button>`).join('');
+  }
+
+  // ---------- wallpaper ----------
+  let wallCss = '';
+  const wallCssFor = p => p.bg && p.bg.image
+    ? `url("${p.bg.image}") center / cover no-repeat`
+    : (PRESETS[p.bg && p.bg.preset] || PRESETS.midnight).css;
+  function paintWall(animate) {
+    const css = wallCssFor(page());
+    if (css === wallCss) return;
+    wallCss = css;
+    if (!animate) { wall.style.background = css; return; }
+    wall.style.opacity = '0';
+    setTimeout(() => { wall.style.background = css; wall.style.opacity = '1'; }, 260);
+  }
+  function setBg(preset) {
+    page().bg = { preset };
+    save();
+    paintWall(true);
+    renderSwatches();
+  }
+  $('#bgFile').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('Choose an image file.');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s);
+        c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        page().bg = { image: c.toDataURL('image/jpeg', 0.84) };
+        if (save()) toast('Wallpaper applied');
+        paintWall(true);
+        renderSwatches();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(f);
+  });
+
+  // ---------- reset ----------
+  function resetAll(btn) {
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = 'Tap again to reset';
+      clearTimeout(btn._t);
+      btn._t = setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'Reset dashboard'; }, 3000);
+      return;
+    }
+    delete btn.dataset.armed;
+    btn.textContent = 'Reset dashboard';
+    state = seed();
+    save();
+    setEdit(false);
+    renderAll(true);
+    closeSheets();
+  }
+
+  // ---------- clicks, forms, inputs ----------
+  document.addEventListener('click', e => {
+    if (e.target.classList.contains('sheet')) return closeSheets();
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const wgt = b.closest('.wgt');
+    const w = wgt ? findW(wgt.dataset.id) : null;
+    switch (b.dataset.act) {
+      case 'toggle-edit': return setEdit(!document.body.classList.contains('editing'));
+      case 'open-add': return openSheet('addSheet');
+      case 'open-wall': return openSheet('wallSheet');
+      case 'close-sheet': return closeSheets();
+      case 'add-widget': closeSheets(); return addWidget(b.dataset.type);
+      case 'bg': return setBg(b.dataset.preset);
+      case 'reset-all': return resetAll(b);
+      case 'go': return goTo(+b.dataset.i);
+      case 'add-page': return addPage();
+      case 'rm-page': return removePage(b);
+      case 'remove': return removeWidget(wgt, w);
+      case 'del-item': if (w) { w.data.items = w.data.items.filter(i => i.id !== b.dataset.id); commit(w); } return;
+      case 'cal-prev':
+      case 'cal-next': {
+        if (!w) return;
+        const [y, m] = (w.data.view || todayYM(new Date())).split('-').map(Number);
+        w.data.view = todayYM(new Date(y, m - 1 + (b.dataset.act === 'cal-next' ? 1 : -1), 1));
+        return commit(w);
+      }
+      case 'cal-day': if (w) { w.data.sel = b.dataset.day; commit(w); } return;
+      case 'del-event': {
+        if (!w) return;
+        const sel = w.data.sel || todayISO(new Date());
+        const arr = w.data.events[sel] || [];
+        arr.splice(+b.dataset.i, 1);
+        if (!arr.length) delete w.data.events[sel];
+        return commit(w);
+      }
+      case 'del-app':
+      case 'del-site': if (w) { w.data.items.splice(+b.dataset.i, 1); commit(w); } return;
+    }
+  });
+
+  document.addEventListener('submit', e => {
+    const f = e.target;
+    if (!f.dataset || !f.dataset.form) return;
+    e.preventDefault();
+    const w = findW(f.closest('.wgt')?.dataset.id);
+    if (!w) return;
+    const val = n => (f.querySelector(`[name="${n}"]`)?.value || '').trim();
+    switch (f.dataset.form) {
+      case 'search': {
+        const q = val('q');
+        if (!q) return;
+        return openLink((ENGINES[w.data.engine] || ENGINES.ddg).url + encodeURIComponent(q));
+      }
+      case 'todo': {
+        const t = val('t');
+        if (!t) return;
+        w.data.items.push({ id: uid(), t, done: false });
+        commit(w);
+        return focusIn(w, '[name="t"]');
+      }
+      case 'event': {
+        const t = val('e');
+        if (!t) return;
+        const sel = w.data.sel || todayISO(new Date());
+        (w.data.events[sel] ||= []).push(t);
+        commit(w);
+        return focusIn(w, '[name="e"]');
+      }
+      case 'app': {
+        const url = normUrl(val('u'));
+        if (!url) return toast('Add an address for the shortcut.');
+        const name = val('n') || hostOf(url);
+        w.data.items.push({ name, url, c: TILE_COLORS[w.data.items.length % TILE_COLORS.length] });
+        commit(w);
+        return focusIn(w, '[name="n"]');
+      }
+      case 'site': {
+        const url = normUrl(val('u'));
+        if (!url) return toast('Add an address for the site.');
+        const name = val('n') || hostOf(url);
+        w.data.items.push({ name, url });
+        commit(w);
+        return focusIn(w, '[name="n"]');
+      }
+    }
+  });
+
+  // Inputs with data-field save as you type; selects and checkboxes refresh the widget on change.
+  document.addEventListener('input', e => {
+    const f = e.target.dataset && e.target.dataset.field;
+    if (!f) return;
+    const w = findW(e.target.closest('.wgt')?.dataset.id);
+    if (!w) return;
+    w.data[f] = e.target.value;
+    save();
+  });
+  document.addEventListener('change', e => {
+    const el = e.target;
+    const w = findW(el.closest('.wgt')?.dataset.id);
+    if (!w) return;
+    if (el.dataset.toggle) {
+      const it = w.data.items.find(i => i.id === el.dataset.toggle);
+      if (it) { it.done = el.checked; commit(w); }
+      return;
+    }
+    if (el.dataset.field) {
+      w.data[el.dataset.field] = el.value;
+      save();
+      if (!['text', 'engine'].includes(el.dataset.field)) refreshBody(w);
+    }
+  });
+
+  function openLink(url) {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (document.querySelector('.sheet.open')) closeSheets();
+      else if (document.body.classList.contains('editing')) setEdit(false);
+      return;
+    }
+    if (e.target.closest('input,textarea,select') || document.querySelector('.sheet.open')) return;
+    if (e.key === 'ArrowRight') goTo(state.active + 1);
+    if (e.key === 'ArrowLeft') goTo(state.active - 1);
+  });
+
+  // ---------- boot ----------
+  renderAll(true);
+  setEdit(false);
+  save();
+})();
+</script>
+
+</body>
+</html>
