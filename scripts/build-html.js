@@ -12,6 +12,7 @@ const csp = [
   "font-src https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com",
+  "frame-src https:",
   "object-src 'none'",
   "base-uri 'none'",
 ].join('; ');

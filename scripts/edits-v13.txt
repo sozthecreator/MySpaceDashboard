@@ -1,0 +1,129 @@
+@@FIND
+  /* Phone width: the grid becomes one column in arrangement order */
+@@REPLACE
+  /* Built-in browser: a full-screen panel. The sites are normal web pages you sign in to yourself. */
+  .browser {
+    position: fixed; inset: 0; z-index: 25;
+    display: flex; flex-direction: column;
+    background: #0b1014;
+    transform: translateY(100%); visibility: hidden;
+    transition: transform .4s cubic-bezier(.2, .8, .2, 1), visibility .4s;
+  }
+  .browser.open { transform: none; visibility: visible; }
+  .br-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: 8px;
+    padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+    background: var(--glass-hi); border-bottom: 1px solid var(--line);
+  }
+  .br-addr { flex: 1; min-width: 0; display: flex; }
+  .br-addr input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 999px; }
+  .br-quick {
+    display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    padding: 8px max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+    background: var(--glass); border-bottom: 1px solid var(--line);
+  }
+  .br-quick .pill { flex: none; padding: 6px 12px; font-size: 12px; }
+  #brView { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+  @media (max-width: 720px) { .br-bar .pill { display: none; } }
+
+  /* Phone width: the grid becomes one column in arrangement order */
+@@END
+@@FIND
+    <button class="pill" data-act="open-wall">Wallpaper</button>
+@@REPLACE
+    <button class="pill" data-act="open-browser">Browser</button>
+    <button class="pill" data-act="open-wall">Wallpaper</button>
+@@END
+@@FIND
+<div class="sheet" id="addSheet">
+@@REPLACE
+<section class="browser" id="browser" aria-label="Built-in browser">
+  <div class="br-bar">
+    <button class="icon-btn" data-act="br-back" aria-label="Back" title="Back">‹</button>
+    <button class="icon-btn" data-act="br-fwd" aria-label="Forward" title="Forward">›</button>
+    <button class="icon-btn" data-act="br-reload" aria-label="Reload" title="Reload">↻</button>
+    <form class="br-addr" data-form="browser" role="search">
+      <input id="brUrl" type="text" placeholder="Search or enter an address" aria-label="Address" autocomplete="off" inputmode="url">
+    </form>
+    <button class="pill" data-act="br-close">Close</button>
+  </div>
+  <div class="br-quick" id="brQuick"></div>
+  <webview id="brView" partition="persist:browser" src="about:blank" allowpopups></webview>
+</section>
+
+<div class="sheet" id="addSheet">
+@@END
+@@FIND
+      case 'wx-auto':
+@@REPLACE
+      case 'open-browser': return openBrowser();
+      case 'br-close': return closeBrowser();
+      case 'br-back': return browserCall(v => { if (v.canGoBack()) v.goBack(); });
+      case 'br-fwd': return browserCall(v => { if (v.canGoForward()) v.goForward(); });
+      case 'br-reload': return browserCall(v => v.reload());
+      case 'br-go': return openBrowser(b.dataset.url);
+      case 'wx-auto':
+@@END
+@@FIND
+    if (!f.dataset || !f.dataset.form) return;
+@@REPLACE
+    if (f.dataset && f.dataset.form === 'browser') { e.preventDefault(); return browserFromInput(); }
+    if (!f.dataset || !f.dataset.form) return;
+@@END
+@@FIND
+    if (e.key === 'Escape') {
+@@REPLACE
+    if (e.key === 'Escape' && document.getElementById('browser').classList.contains('open')) { closeBrowser(); return; }
+    if (e.key === 'Escape') {
+@@END
+@@FIND
+    if (e.target.closest('input,textarea,select') || document.querySelector('.sheet.open')) return;
+@@REPLACE
+    if (e.target.closest('input,textarea,select') || document.querySelector('.sheet.open')) return;
+    if (document.getElementById('browser').classList.contains('open')) return;
+@@END
+@@FIND
+  // ---------- boot ----------
+@@REPLACE
+  // ---------- built-in browser ----------
+  const BROWSER_SITES = [
+    { name: 'ChatGPT', url: 'https://chatgpt.com' },
+    { name: 'Gemini', url: 'https://gemini.google.com' },
+    { name: 'Claude', url: 'https://claude.ai' },
+    { name: 'Copilot', url: 'https://copilot.microsoft.com' },
+    { name: 'Perplexity', url: 'https://www.perplexity.ai' },
+    { name: 'Grok', url: 'https://grok.com' },
+    { name: 'DeepSeek', url: 'https://chat.deepseek.com' },
+  ];
+  const bv = $('#brView');
+  // Webview methods throw until the page has loaded, so guard every call.
+  function browserCall(fn) { try { fn(bv); } catch { /* not ready yet */ } }
+  function openBrowser(url) {
+    $('#browser').classList.add('open');
+    if (url) browserGo(url);
+    else if (!bv.getAttribute('src') || bv.getAttribute('src') === 'about:blank') browserGo(BROWSER_SITES[0].url);
+  }
+  function closeBrowser() { $('#browser').classList.remove('open'); }
+  function browserGo(url) {
+    bv.setAttribute('src', url);
+    $('#brUrl').value = url;
+  }
+  function browserFromInput() {
+    const q = $('#brUrl').value.trim();
+    if (!q) return;
+    if (/^https?:\/\//i.test(q)) browserGo(q);
+    else if (/^\S+\.\S+$/.test(q)) browserGo('https://' + q);
+    else browserGo('https://www.google.com/search?q=' + encodeURIComponent(q));
+  }
+  const syncBrowserUrl = e => { if (e.isMainFrame !== false && e.url) $('#brUrl').value = e.url; };
+  bv.addEventListener('did-navigate', syncBrowserUrl);
+  bv.addEventListener('did-navigate-in-page', syncBrowserUrl);
+  bv.addEventListener('did-fail-load', e => {
+    if (e.isMainFrame && e.errorCode !== -3) toast('That page could not load.');
+  });
+  $('#brQuick').innerHTML = BROWSER_SITES.map(s =>
+    `<button class="pill" data-act="br-go" data-url="${s.url}">${s.name}</button>`).join('');
+
+  // ---------- boot ----------
+@@END

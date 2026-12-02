@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com; frame-src https:; object-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 </head>
 <body>
@@ -407,6 +407,32 @@
   .msg.assistant { align-self: flex-start; background: var(--field); }
   .msg.error { align-self: flex-start; color: var(--bad); }
 
+  /* Built-in browser: a full-screen panel. The sites are normal web pages you sign in to yourself. */
+  .browser {
+    position: fixed; inset: 0; z-index: 25;
+    display: flex; flex-direction: column;
+    background: #0b1014;
+    transform: translateY(100%); visibility: hidden;
+    transition: transform .4s cubic-bezier(.2, .8, .2, 1), visibility .4s;
+  }
+  .browser.open { transform: none; visibility: visible; }
+  .br-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: 8px;
+    padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+    background: var(--glass-hi); border-bottom: 1px solid var(--line);
+  }
+  .br-addr { flex: 1; min-width: 0; display: flex; }
+  .br-addr input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 999px; }
+  .br-quick {
+    display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    padding: 8px max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+    background: var(--glass); border-bottom: 1px solid var(--line);
+  }
+  .br-quick .pill { flex: none; padding: 6px 12px; font-size: 12px; }
+  #brView { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+  @media (max-width: 720px) { .br-bar .pill { display: none; } }
+
   /* Phone width: the grid becomes one column in arrangement order */
   @media (max-width: 720px) {
     .grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 12px; }
@@ -431,6 +457,7 @@
     <span class="crumb" id="crumb"></span>
   </div>
   <div class="top-actions">
+    <button class="pill" data-act="open-browser">Browser</button>
     <button class="pill" data-act="open-wall">Wallpaper</button>
     <button class="pill edit-only" data-act="open-add">Add widget</button>
     <button class="pill primary" data-act="toggle-edit" id="editBtn">Customise</button>
@@ -450,6 +477,20 @@
 </nav>
 
 <div class="wall" id="wall"></div>
+
+<section class="browser" id="browser" aria-label="Built-in browser">
+  <div class="br-bar">
+    <button class="icon-btn" data-act="br-back" aria-label="Back" title="Back">‹</button>
+    <button class="icon-btn" data-act="br-fwd" aria-label="Forward" title="Forward">›</button>
+    <button class="icon-btn" data-act="br-reload" aria-label="Reload" title="Reload">↻</button>
+    <form class="br-addr" data-form="browser" role="search">
+      <input id="brUrl" type="text" placeholder="Search or enter an address" aria-label="Address" autocomplete="off" inputmode="url">
+    </form>
+    <button class="pill" data-act="br-close">Close</button>
+  </div>
+  <div class="br-quick" id="brQuick"></div>
+  <webview id="brView" partition="persist:browser" src="about:blank" allowpopups></webview>
+</section>
 
 <div class="sheet" id="addSheet">
   <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="addTitle">
@@ -1200,6 +1241,12 @@
         if (!arr.length) delete w.data.events[sel];
         return commit(w);
       }
+      case 'open-browser': return openBrowser();
+      case 'br-close': return closeBrowser();
+      case 'br-back': return browserCall(v => { if (v.canGoBack()) v.goBack(); });
+      case 'br-fwd': return browserCall(v => { if (v.canGoForward()) v.goForward(); });
+      case 'br-reload': return browserCall(v => v.reload());
+      case 'br-go': return openBrowser(b.dataset.url);
       case 'wx-auto': if (w) { w.data.mode = 'auto'; save(); refreshBody(w); loadWeather(w); } return;
       case 'wx-city': if (w) {
         w.data.mode = 'city'; save(); refreshBody(w);
@@ -1216,6 +1263,7 @@
 
   document.addEventListener('submit', e => {
     const f = e.target;
+    if (f.dataset && f.dataset.form === 'browser') { e.preventDefault(); return browserFromInput(); }
     if (!f.dataset || !f.dataset.form) return;
     e.preventDefault();
     const w = findW(f.closest('.wgt')?.dataset.id);
@@ -1309,12 +1357,14 @@
   }
 
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('browser').classList.contains('open')) { closeBrowser(); return; }
     if (e.key === 'Escape') {
       if (document.querySelector('.sheet.open')) closeSheets();
       else if (document.body.classList.contains('editing')) setEdit(false);
       return;
     }
     if (e.target.closest('input,textarea,select') || document.querySelector('.sheet.open')) return;
+    if (document.getElementById('browser').classList.contains('open')) return;
     if (e.key === 'ArrowRight') goTo(state.active + 1);
     if (e.key === 'ArrowLeft') goTo(state.active - 1);
   });
@@ -1430,6 +1480,45 @@
     const log = wgtEl(cur)?.querySelector('.ai-log');
     if (log) log.scrollTop = log.scrollHeight;
   }
+
+  // ---------- built-in browser ----------
+  const BROWSER_SITES = [
+    { name: 'ChatGPT', url: 'https://chatgpt.com' },
+    { name: 'Gemini', url: 'https://gemini.google.com' },
+    { name: 'Claude', url: 'https://claude.ai' },
+    { name: 'Copilot', url: 'https://copilot.microsoft.com' },
+    { name: 'Perplexity', url: 'https://www.perplexity.ai' },
+    { name: 'Grok', url: 'https://grok.com' },
+    { name: 'DeepSeek', url: 'https://chat.deepseek.com' },
+  ];
+  const bv = $('#brView');
+  // Webview methods throw until the page has loaded, so guard every call.
+  function browserCall(fn) { try { fn(bv); } catch { /* not ready yet */ } }
+  function openBrowser(url) {
+    $('#browser').classList.add('open');
+    if (url) browserGo(url);
+    else if (!bv.getAttribute('src') || bv.getAttribute('src') === 'about:blank') browserGo(BROWSER_SITES[0].url);
+  }
+  function closeBrowser() { $('#browser').classList.remove('open'); }
+  function browserGo(url) {
+    bv.setAttribute('src', url);
+    $('#brUrl').value = url;
+  }
+  function browserFromInput() {
+    const q = $('#brUrl').value.trim();
+    if (!q) return;
+    if (/^https?:\/\//i.test(q)) browserGo(q);
+    else if (/^\S+\.\S+$/.test(q)) browserGo('https://' + q);
+    else browserGo('https://www.google.com/search?q=' + encodeURIComponent(q));
+  }
+  const syncBrowserUrl = e => { if (e.isMainFrame !== false && e.url) $('#brUrl').value = e.url; };
+  bv.addEventListener('did-navigate', syncBrowserUrl);
+  bv.addEventListener('did-navigate-in-page', syncBrowserUrl);
+  bv.addEventListener('did-fail-load', e => {
+    if (e.isMainFrame && e.errorCode !== -3) toast('That page could not load.');
+  });
+  $('#brQuick').innerHTML = BROWSER_SITES.map(s =>
+    `<button class="pill" data-act="br-go" data-url="${s.url}">${s.name}</button>`).join('');
 
   // ---------- boot ----------
   renderAll(true);

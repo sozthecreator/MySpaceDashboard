@@ -151,7 +151,17 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       preload: path.join(__dirname, 'preload.js'),
+      webviewTag: true, // needed for the built-in browser panel
     },
+  });
+
+  // The built-in browser is an embedded web page. Strip anything privileged from it.
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    if (params.src !== 'about:blank' && !/^https:\/\//.test(params.src || '')) event.preventDefault();
   });
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
   // Links that open in a new tab go to the user's default browser.
@@ -164,6 +174,8 @@ function createWindow() {
 
 // Only location is allowed (for the weather widget). Everything else is refused.
 function setupPermissions() {
+  // The browser panel gets no permissions at all (no camera, mic, location, notifications).
+  session.fromPartition('persist:browser').setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
     callback(permission === 'geolocation');
   });
@@ -193,6 +205,12 @@ function setupAutoUpdate() {
 
   autoUpdater.checkForUpdates().catch(err => console.error('Update check failed:', err && err.message));
 }
+
+// Sign-in pages often open a popup. Allow those only over https.
+app.on('web-contents-created', (_event, contents) => {
+  if (contents.getType() !== 'webview') return;
+  contents.setWindowOpenHandler(({ url }) => (/^https:\/\//.test(url) ? { action: 'allow' } : { action: 'deny' }));
+});
 
 app.whenReady().then(() => {
   setupPermissions();
