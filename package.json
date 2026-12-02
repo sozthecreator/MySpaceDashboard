@@ -1,7 +1,7 @@
 {
   "name": "myspace-dashboard",
   "productName": "MySpace Dashboard",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "MySpace Dashboard: a customisable personal home-screen dashboard",
   "main": "app/main.js",
   "private": true,

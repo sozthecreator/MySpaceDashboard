@@ -39,9 +39,16 @@ function keyStatus() {
 
 function describeError(res, data) {
   if (res.status === 401 || res.status === 403) return 'The API key was rejected. Remove it and add a valid key.';
-  if (res.status === 429) return 'Rate limit or quota reached for this key. Try again later.';
   const msg = data && data.error && (data.error.message || data.error);
-  return typeof msg === 'string' ? msg : `Request failed (${res.status}).`;
+  const detail = typeof msg === 'string' ? msg : '';
+  if (res.status === 429) {
+    // 429 covers both "no credit left on the account" and a real rate limit.
+    // Show the provider's own text so the user can tell which one it is.
+    return detail
+      ? `The provider said: ${detail}`
+      : 'The provider refused the request (rate limit or no credit). Check the account billing.';
+  }
+  return detail || `Request failed (${res.status}).`;
 }
 
 async function callAnthropic(key, model, system, messages) {
